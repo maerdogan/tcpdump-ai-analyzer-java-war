@@ -1,6 +1,8 @@
 package io.pcapanalyzer;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 
 /** Settings come from environment variables, like the Python version. */
 public final class Settings {
@@ -16,12 +18,47 @@ public final class Settings {
         return java.util.HexFormat.of().formatHex(b);
     }
 
+    private static volatile Path workdir;
+
+    /**
+     * PCAP_ANALYZER_WORKDIR when set, else a data folder next to the server that runs the app: Tomcat's instance folder, or the folder
+     * the JVM was started in. When the app may not write there, as in a container whose Tomcat folder belongs to root, the user's home
+     * folder is used, and last the temp folder.
+     */
     public static Path workdir() {
         String v = System.getenv("PCAP_ANALYZER_WORKDIR");
         if (v != null && !v.isBlank()) return Path.of(v);
-        // next to the server that runs the app: Tomcat's instance folder, else the folder the JVM was started in
-        String base = System.getProperty("catalina.base");
-        return Path.of(base != null && !base.isBlank() ? base : System.getProperty("user.dir"), "data");
+        Path w = workdir;
+        if (w != null) return w;
+        synchronized (Settings.class) {
+            if (workdir != null) return workdir;
+            String base = System.getProperty("catalina.base");
+            List<Path> places = List.of(Path.of(base != null && !base.isBlank() ? base : System.getProperty("user.dir"), "data"),
+                    Path.of(System.getProperty("user.home", "/nonexistent"), ".pcap-analyzer"), Path.of(System.getProperty("java.io.tmpdir"), "pcap-analyzer-data"));
+            for (Path p : places) {
+                if (writable(p)) {
+                    if (p != places.get(0)) java.util.logging.Logger.getLogger(Settings.class.getName()).warning("The app may not write " + places.get(0) + ", so its data is kept in " + p
+                            + ". Set PCAP_ANALYZER_WORKDIR to a lasting folder, such as a mounted volume.");
+                    return workdir = p;
+                }
+            }
+            return workdir = places.get(0);  // nothing writable: the first, so the errors name the expected place
+        }
+    }
+
+    private static boolean writable(Path p) {
+        try {
+            Files.createDirectories(p);
+            return Files.isDirectory(p) && Files.isWritable(p);
+        } catch (java.io.IOException | RuntimeException e) {
+            return false;
+        }
+    }
+
+    /** /tmp, where a system tshark under AppArmor may read; the JVM's temp folder when /tmp cannot be written, as with a read-only root. */
+    public static Path tmp() {
+        Path t = Path.of("/tmp");
+        return Files.isDirectory(t) && Files.isWritable(t) ? t : Path.of(System.getProperty("java.io.tmpdir"));
     }
 
     /** tshark: PCAP_ANALYZER_TSHARK when set, else the copy bundled in the WAR (Linux x86_64), else tshark from PATH. */

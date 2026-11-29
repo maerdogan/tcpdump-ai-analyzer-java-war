@@ -1,0 +1,24 @@
+# docker compose up -d --build, then open http://localhost:8080/ and sign in as admin / admin (a new password is asked at once).
+services:
+  pcap-analyzer:
+    build: .
+    image: pcap-analyzer-war
+    ports:
+      - "8080:8080"
+    volumes:
+      - data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /usr/local/tomcat/temp:uid=10001
+      - /usr/local/tomcat/work:uid=10001
+      - /usr/local/tomcat/logs:uid=10001
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 3g
+    restart: unless-stopped
+
+volumes:
+  data:

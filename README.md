@@ -9,22 +9,39 @@ Upload a PCAP and see where the time went: connection setup, network delay, serv
 
 It shows the same pages as the Python version, in Turkish, English, German and Spanish.
 
-Requires Java 17+ and Maven 3.9+ to build. The WAR carries its own tshark 4.6 for Linux x86_64 (with its own libraries, so any distribution works); it is unpacked into the work folder on first use. On other systems, install tshark 4.0+ or set `PCAP_ANALYZER_TSHARK`. Captures in parts also need `mergecap` on the PATH.
+Requires Java 17+ and Maven 3.9+ to build. The WAR needs nothing else on the server: it carries its own tshark 4.6 for Linux x86_64 with its own musl loader and libraries, and starts it through that loader, so it runs on any distribution, on Alpine and on images without a shell or `tar`. It is unpacked on first use into the work folder, or, when that folder may not run programs (`noexec`), into Tomcat's or the system's temp folder. Captures in parts are joined with `mergecap` when the system has it, else with tshark alone. On other CPUs, install tshark 4.0+ or set `PCAP_ANALYZER_TSHARK`.
+
+### Tomcat
 
 ```bash
 mvn package                      # builds target/pcap-analyzer.war
-cp target/pcap-analyzer.war $CATALINA_HOME/webapps/
+cp target/pcap-analyzer.war $CATALINA_BASE/webapps/
 ```
 
-Put the settings in `$CATALINA_HOME/bin/setenv.sh`:
+Open `/pcap-analyzer/` and sign in as `admin` / `admin`; a new password is asked at once. The data is kept in `data` in Tomcat's instance folder; when Tomcat's user may not write there, the app uses `~/.pcap-analyzer` and says so in the log. Settings go in `$CATALINA_BASE/bin/setenv.sh`, for example:
 
 ```bash
 export JAVA_HOME=/path/to/java17
-export CATALINA_OPTS="-Xms256m -Xmx1g"
+export CATALINA_OPTS="-Xms256m -Xmx2g"
 export PCAP_ANALYZER_WORKDIR=/var/lib/pcap-analyzer
 ```
 
-Sign in with HTTP Basic as `admin`. Open `/pcap-analyzer/`.
+### Docker
+
+```bash
+docker compose up -d --build     # http://localhost:8080/
+```
+
+The `Dockerfile` builds the WAR and puts it, unpacked, on the official `tomcat:10.1-jre17-temurin` image as the root app. It runs as user 10001, keeps its data in the `/data` volume and sizes the heap from the container's memory limit. `docker-compose.yml` runs it with a read-only root, no capabilities and a 3 GB memory limit.
+
+### Kubernetes
+
+```bash
+docker build -t REGISTRY/pcap-analyzer-war:VERSION . && docker push REGISTRY/pcap-analyzer-war:VERSION
+kubectl apply -n NAMESPACE -f k8s/pcap-analyzer.yaml     # after setting the image in the file
+```
+
+`k8s/pcap-analyzer.yaml` has a volume claim for the data, one pod (the data and the sign-in sessions belong to one instance, so it is replaced, not scaled), and a service on port 80. The pod runs as a non-root user with a read-only root, without capabilities or a service account token, and Tomcat's own folders on an `emptyDir`. The probes use `/login`. Put an Ingress with TLS in front of it; after a restart the encrypted data opens again once the setup admin signs in.
 
 ## Settings
 

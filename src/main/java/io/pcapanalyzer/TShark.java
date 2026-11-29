@@ -42,7 +42,7 @@ public final class TShark {
     private ProcessBuilder pb(String... cmd) { return pb(java.util.Arrays.asList(cmd)); }
 
     private ProcessBuilder pb(List<String> cmd) {
-        ProcessBuilder b = new ProcessBuilder(cmd);
+        ProcessBuilder b = new ProcessBuilder(BundledTShark.resolve(cmd));
         Settings.tsharkEnv(b.environment(), binary);
         return b;
     }
@@ -103,15 +103,15 @@ public final class TShark {
 
     /** With an RSA private key as well as, or instead of, a key log, and with Decode As rules such as tcp.port==9000,http. */
     public void read(Path capture, Path keylog, Path rsaKey, List<String> decodeAs, String filter, long timeoutSeconds, Consumer<Map<String, String>> sink) throws TsharkException {
-        // Ubuntu's AppArmor profile stops tshark from reading most paths, so it reads a private copy under /tmp.
+        // Ubuntu's AppArmor profile stops a system tshark from reading most paths, so it reads a private copy under /tmp when there is one.
         Path keyCopy = null, rsaCopy = null;
         try {
             if (keylog != null) {
-                keyCopy = Files.createTempFile(Path.of("/tmp"), "pcap-analyzer-key-", ".log");
+                keyCopy = Files.createTempFile(Settings.tmp(), "pcap-analyzer-key-", ".log");
                 Files.copy(keylog, keyCopy, StandardCopyOption.REPLACE_EXISTING);
             }
             if (rsaKey != null) {
-                rsaCopy = Files.createTempFile(Path.of("/tmp"), "pcap-analyzer-rsa-", ".key");
+                rsaCopy = Files.createTempFile(Settings.tmp(), "pcap-analyzer-rsa-", ".key");
                 Files.copy(rsaKey, rsaCopy, StandardCopyOption.REPLACE_EXISTING);
             }
             readFile(capture, keyCopy, rsaCopy, decodeAs, filter, timeoutSeconds, sink);
@@ -165,33 +165,78 @@ public final class TShark {
         }
     }
 
-    /** Joins parts of one capture into a single file, in time order. */
-    public static void merge(List<Path> parts, Path out, long timeoutSeconds) throws TsharkException {
+    /** Joins parts of one capture into a single file, in time order: with mergecap when the system has it, else with tshark alone. */
+    public void merge(List<Path> parts, Path out, long timeoutSeconds) throws TsharkException {
         List<Path> copies = new ArrayList<>();
         Path merged = null;
         try {
-            for (Path p : parts) { Path c = Files.createTempFile(Path.of("/tmp"), "pcap-analyzer-part-", ".cap"); Files.copy(p, c, StandardCopyOption.REPLACE_EXISTING); copies.add(c); }
-            merged = Files.createTempFile(Path.of("/tmp"), "pcap-analyzer-merged-", ".pcapng");
-            List<String> cmd = new ArrayList<>(List.of("mergecap", "-w", merged.toString()));
-            for (Path c : copies) cmd.add(c.toString());
-            Process pr = new ProcessBuilder(cmd).redirectErrorStream(true).start();
-            String msg = new String(pr.getInputStream().readNBytes(4000), StandardCharsets.UTF_8);
-            awaitOrKill(pr, timeoutSeconds, "mergecap");
-            if (pr.exitValue() != 0) throw new TsharkException(msg.strip().isEmpty() ? "mergecap could not join the files" : msg.strip().replaceAll(" ?\"?/\\S*\"?", ""));
+            for (Path p : parts) { Path c = Files.createTempFile(Settings.tmp(), "pcap-analyzer-part-", ".cap"); Files.copy(p, c, StandardCopyOption.REPLACE_EXISTING); copies.add(c); }
+            merged = Files.createTempFile(Settings.tmp(), "pcap-analyzer-merged-", ".pcapng");
+            String mergecap = onPath("mergecap");
+            if (mergecap != null) {
+                List<String> cmd = new ArrayList<>(List.of(mergecap, "-w", merged.toString()));
+                for (Path c : copies) cmd.add(c.toString());
+                Process pr = new ProcessBuilder(cmd).redirectErrorStream(true).start();
+                String msg = new String(pr.getInputStream().readNBytes(4000), StandardCharsets.UTF_8);
+                awaitOrKill(pr, timeoutSeconds, "mergecap");
+                if (pr.exitValue() != 0) throw new TsharkException(msg.strip().isEmpty() ? "mergecap could not join the files" : msg.strip().replaceAll(" ?\"?/\\S*\"?", ""));
+            } else {
+                joinSections(copies, merged, timeoutSeconds);
+            }
             Files.copy(merged, out, StandardCopyOption.REPLACE_EXISTING);
         } catch (IOException | InterruptedException e) {
-            throw new TsharkException("mergecap could not be started: " + e.getMessage());
+            throw new TsharkException("the parts could not be joined: " + e.getMessage());
         } finally {
             for (Path c : copies) try { Files.deleteIfExists(c); } catch (IOException ignored) { }
             if (merged != null) try { Files.deleteIfExists(merged); } catch (IOException ignored) { }
         }
     }
 
+    /** Without mergecap: a pcapng file may hold several sections, so each part becomes one, in the order the parts start. */
+    private void joinSections(List<Path> parts, Path out, long timeoutSeconds) throws IOException, InterruptedException, TsharkException {
+        Map<Path, Double> start = new HashMap<>();
+        for (Path p : parts) {
+            Process pr = pb(binary, "-n", "-r", p.toString(), "-c", "1", "-T", "fields", "-e", "frame.time_epoch").redirectErrorStream(true).start();
+            String text = new String(pr.getInputStream().readNBytes(4000), StandardCharsets.UTF_8).strip();
+            awaitOrKill(pr, timeoutSeconds, "tshark");
+            if (pr.exitValue() != 0) throw new TsharkException("tshark could not read a part");
+            try { start.put(p, text.isEmpty() ? 0 : Double.parseDouble(text.lines().reduce((a, b) -> b).orElse("0"))); } catch (NumberFormatException e) { start.put(p, 0.0); }
+        }
+        List<Path> order = new ArrayList<>(parts);
+        order.sort(Comparator.comparingDouble(start::get));
+        try (var joined = Files.newOutputStream(out)) {
+            for (Path p : order) {
+                Path section = Files.createTempFile(Settings.tmp(), "pcap-analyzer-section-", ".pcapng");
+                try {
+                    Process pr = pb(binary, "-n", "-r", p.toString(), "-F", "pcapng", "-w", section.toString()).redirectErrorStream(true).start();
+                    pr.getInputStream().readNBytes(4000);
+                    awaitOrKill(pr, timeoutSeconds, "tshark");
+                    if (pr.exitValue() != 0) throw new TsharkException("tshark could not read a part");
+                    Files.copy(section, joined);
+                } finally {
+                    Files.deleteIfExists(section);
+                }
+            }
+        }
+    }
+
+    /** The full path of a program on PATH, or null. */
+    static String onPath(String name) {
+        String path = System.getenv("PATH");
+        if (path == null) return null;
+        for (String d : path.split(java.io.File.pathSeparator)) {
+            if (d.isEmpty()) continue;
+            Path p = Path.of(d, name);
+            if (Files.isRegularFile(p) && Files.isExecutable(p)) return p.toString();
+        }
+        return null;
+    }
+
     /** One TCP connection as a new capture file, kept whole so Wireshark can reassemble it. */
     public byte[] extract(Path capture, int stream, long timeoutSeconds) throws TsharkException {
         Path out = null;
         try {
-            out = Files.createTempFile(Path.of("/tmp"), "pcap-analyzer-", ".pcapng");
+            out = Files.createTempFile(Settings.tmp(), "pcap-analyzer-", ".pcapng");
             Process p = pump(pb(binary, "-n", "-r", "-", "-Y", "tcp.stream == " + stream, "-w", out.toString()).redirectErrorStream(true).start(), capture);
             p.getInputStream().readAllBytes();
             awaitOrKill(p, timeoutSeconds, "tshark");
@@ -212,7 +257,7 @@ public final class TShark {
     /** Files carried in the capture, as Wireshark's Export Objects finds them. Returns false when this tshark does not know the protocol. */
     public boolean exportObjects(Path capture, String protocol, Path outDir, long timeoutSeconds) throws TsharkException {
         try {
-            Path tmpOut = Files.createTempDirectory(Path.of("/tmp"), "pcap-analyzer-obj-");
+            Path tmpOut = Files.createTempDirectory(Settings.tmp(), "pcap-analyzer-obj-");
             try {
                 Process p = pump(pb(binary, "-n", "-r", "-", "-q", "--export-objects", protocol + "," + tmpOut).redirectErrorStream(true).start(), capture);
                 p.getInputStream().readNBytes(4000);

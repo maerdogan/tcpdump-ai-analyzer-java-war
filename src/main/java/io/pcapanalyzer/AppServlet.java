@@ -1135,7 +1135,7 @@ public class AppServlet extends HttpServlet {
                 for (Path pp : parts) { if (!looksLikeCapture(pp)) throw new TShark.TsharkException(c.t("This is not a pcap, pcapng or NetScaler trace capture.")); total += Files.size(pp); }
                 if (total > Settings.MAX_UPLOAD) throw new TShark.TsharkException(c.t("The capture is larger than the limit."));
                 Path joined = dir.resolve("joined.bin");
-                TShark.merge(parts, joined, 300);
+                new TShark(Settings.tshark()).merge(parts, joined, 300);
                 for (Path pp : parts) Files.deleteIfExists(pp);
                 Files.move(joined, cap);
             }

@@ -1,0 +1,78 @@
+# kubectl apply -n NAMESPACE -f k8s/pcap-analyzer.yaml, with the image built from the Dockerfile pushed to your registry.
+# One pod: analyses, users and the encrypted vault live in one folder, and sessions in the pod's memory.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: pcap-analyzer-data
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 20Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pcap-analyzer
+  labels: {app: pcap-analyzer}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: pcap-analyzer}
+  template:
+    metadata:
+      labels: {app: pcap-analyzer}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 0
+        fsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: pcap-analyzer
+          image: pcap-analyzer-war:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - {name: http, containerPort: 8080}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 250m, memory: 1Gi}
+            limits: {memory: 3Gi}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+            - {name: scratch, mountPath: /tmp, subPath: tmp}
+            - {name: scratch, mountPath: /usr/local/tomcat/temp, subPath: temp}
+            - {name: scratch, mountPath: /usr/local/tomcat/work, subPath: work}
+            - {name: scratch, mountPath: /usr/local/tomcat/logs, subPath: logs}
+          startupProbe:
+            httpGet: {path: /login, port: http}
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: {path: /login, port: http}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /login, port: http}
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 5
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: pcap-analyzer-data}
+        - name: scratch
+          emptyDir: {sizeLimit: 4Gi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pcap-analyzer
+spec:
+  selector: {app: pcap-analyzer}
+  ports:
+    - {name: http, port: 80, targetPort: http}
