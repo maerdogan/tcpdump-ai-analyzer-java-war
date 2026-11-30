@@ -1,6 +1,6 @@
 # pcap-analyzer-py-java-war
 
-Find out why HTTP requests are slow, from a packet capture. This is the **Java / WAR port** of [pcap-analyzer-py](https://github.com/maerdogan/pcap-analyzer-py): the same pages, texts and analysis, packaged as a WAR for Tomcat 10.1+, plus a command line jar.
+Find out why HTTP requests are slow, from a packet capture. This is the **Java / WAR port** of [tcpdump-ai-analyzer-python](https://github.com/maerdogan/tcpdump-ai-analyzer-python): the same pages, texts and analysis, packaged as a WAR for Tomcat 10.1+, plus a command line jar.
 
 Upload a PCAP and see where the time went: connection setup, network delay, service time, data transfer, or packet loss. It runs on your own server, needs no internet access, and reads captures with tshark.
 

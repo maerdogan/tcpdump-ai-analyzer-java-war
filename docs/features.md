@@ -10,7 +10,7 @@ The same pages, texts and analysis come in two editions, each in its own reposit
 
 | | Python edition | Java edition |
 |---|---|---|
-| Repository | [pcap-analyzer-py](https://github.com/maerdogan/pcap-analyzer-py) | [pcap-analyzer-java-war](https://github.com/maerdogan/pcap-analyzer-java-war) |
+| Repository | [tcpdump-ai-analyzer-python](https://github.com/maerdogan/tcpdump-ai-analyzer-python) | [tcpdump-ai-analyzer-java-war](https://github.com/maerdogan/tcpdump-ai-analyzer-java-war) |
 | Runs on | Python 3.11+ with FastAPI | Java 17+ on Tomcat 10.1+ |
 | Installs | Docker or Podman, Kubernetes (manifests, Helm chart), systemd, a Linux folder without root or internet (glibc 2.26+, and 2.17 for CentOS 7) | One WAR for any Tomcat, a Dockerfile on the official Tomcat image, a Compose file and Kubernetes manifests |
 | tshark | Bundled in the image and the Linux folder, else 4.0+ from the system | Bundled in the WAR with its own loader and libraries, for Linux x86_64 |
