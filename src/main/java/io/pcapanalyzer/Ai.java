@@ -41,13 +41,25 @@ final class Ai {
 
     static String configText() { return Json.write(load().get("config")); }
 
+    /** Shown when the model's provider is not defined in the configuration; {ids} lists the ones that are. */
+    static final String PROVIDER_PROBLEM = "The model must start with a provider id that is defined in this configuration: {ids}.";
+
     /** Problem with new settings as an English UI text, or null. */
-    static String problem(String tool, String text) {
+    static String problem(String tool, String text) { return problem(tool, text, null); }
+
+    /** Also takes the model chosen in the form, since save() writes it into the configuration as the "model" key. */
+    static String problem(String tool, String text, String model) {
         if (!TOOLS.containsKey(tool)) return "Choose one of the listed AI tools.";
         Object v;
         try { v = Json.parse(text == null || text.isBlank() ? "{}" : text); } catch (RuntimeException e) { return "The configuration is not valid JSON."; }
         if (!(v instanceof Map<?, ?> m)) return "The configuration must be a JSON object, such as {\"model\": \"provider/model\"}.";
         if (m.containsKey("model") && !(m.get("model") instanceof String s && MODEL.matcher(s).matches())) return "The model must look like provider/model.";
+        // the model from the form wins: save() writes it as the configuration's "model" key
+        String effective = model != null && !model.isBlank() ? model.strip() : m.get("model") instanceof String s ? s : "";
+        if (!effective.isEmpty() && !MODEL.matcher(effective).matches()) return "The model must look like provider/model.";
+        // opencode reads -m as <provider-id>/<model-id>; when the configuration defines providers, the prefix must be one of them
+        if (!effective.isEmpty() && m.get("provider") instanceof Map<?, ?> providers && !providers.containsKey(effective.substring(0, effective.indexOf('/'))))
+            return PROVIDER_PROBLEM.replace("{ids}", String.join(", ", providers.keySet().stream().map(String::valueOf).toList()));
         return null;
     }
 
@@ -86,15 +98,25 @@ final class Ai {
 
     private static String run(int timeoutS, String... args) { return runFor(null, timeoutS, args); }
 
+    /** The tail of opencode's stderr, shown when a run gives no answer. */
+    private static final ThreadLocal<String> LAST_ERR = new ThreadLocal<>();
+
+    /** The tail of what opencode wrote to stderr in this thread's last run, or an empty string. */
+    static String lastError() { String s = LAST_ERR.get(); return s == null ? "" : s; }
+
     /** Runs opencode; a run with an id can be stopped with stop(id). */
     private static String runFor(String id, int timeoutS, String... args) {
         String exe = binary();
         if (exe == null) return "";
         List<String> cmd = new ArrayList<>(List.of(exe));
         cmd.addAll(List.of(args));
+        Path errFile = null;
         try {
+            errFile = Files.createTempFile("pcap-ai-err-", ".txt");
+            LAST_ERR.set("");
             ProcessBuilder pb = new ProcessBuilder(cmd).redirectErrorStream(false);
-            pb.redirectError(ProcessBuilder.Redirect.DISCARD);
+            // stderr is kept, not discarded, so an empty answer can say why
+            pb.redirectError(errFile.toFile());
             // opencode waits for the end of its input when that is an open pipe, so it gets none
             pb.redirectInput(ProcessBuilder.Redirect.from(new java.io.File("/dev/null")));
             pb.environment().put("OPENCODE_CONFIG_CONTENT", Json.write(load().get("config")));
@@ -108,6 +130,8 @@ final class Ai {
             });
             if (!p.waitFor(timeoutS, TimeUnit.SECONDS)) { p.destroyForcibly(); return ""; }
             byte[] out = reader.get(5, TimeUnit.SECONDS);
+            String errText = ANSI.matcher(new String(Files.readAllBytes(errFile), StandardCharsets.UTF_8)).replaceAll("").strip();
+            LAST_ERR.set(errText.length() > 2000 ? errText.substring(errText.length() - 2000) : errText);
             return ANSI.matcher(new String(out, StandardCharsets.UTF_8)).replaceAll("");
         } catch (IOException | java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException e) {
             return "";
@@ -116,6 +140,7 @@ final class Ai {
             return "";
         } finally {
             if (id != null) PROCS.remove(id);
+            if (errFile != null) try { Files.deleteIfExists(errFile); } catch (IOException ignored) {}
         }
     }
 
@@ -147,11 +172,15 @@ final class Ai {
     }
 
     private static final Map<String, String> FAILED = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final Map<String, String> FAILED_DETAIL = new java.util.concurrent.ConcurrentHashMap<>();
 
     private static Path opinionFile(String id) { return Settings.workdir().resolve(id).resolve("ai-opinion.json"); }
 
     static boolean running(String id) { return RUNNING.containsKey(id); }
     static String failure(String id) { return FAILED.get(id); }
+
+    /** What opencode wrote to stderr when the last run for this capture gave no answer, or null. */
+    static String failureDetail(String id) { return FAILED_DETAIL.get(id); }
 
     /** The saved opinion: model, created (epoch seconds), text and the prompt that was sent; null when none. */
     @SuppressWarnings("unchecked")
@@ -272,12 +301,19 @@ final class Ai {
         if (model.isEmpty()) return "Choose a model in Settings, AI first.";
         if (RUNNING.putIfAbsent(id, model) != null) return null;
         FAILED.remove(id);
+        FAILED_DETAIL.remove(id);
         STOPPED.remove(id);
         Thread t = new Thread(() -> {
             try {
                 String text = runFor(id, 300, "run", "-m", model, prompt).replaceFirst("^\\s*> [^\\n]*\\n", "").strip();
                 if (STOPPED.remove(id)) { FAILED.put(id, "The analysis was stopped."); return; }
-                if (text.isEmpty()) { FAILED.put(id, "The model gave no answer."); return; }
+                if (text.isEmpty()) {
+                    // opencode writes its own error to stderr; "no answer" alone hides the cause
+                    String err = lastError();
+                    if (!err.isEmpty()) FAILED_DETAIL.put(id, err);
+                    FAILED.put(id, "The model gave no answer.");
+                    return;
+                }
                 Map<String, Object> out;
                 if (question == null) {
                     out = new LinkedHashMap<>();

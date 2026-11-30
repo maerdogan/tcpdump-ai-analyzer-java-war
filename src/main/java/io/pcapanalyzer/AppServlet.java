@@ -876,14 +876,19 @@ public class AppServlet extends HttpServlet {
             case "/security" -> securityPost(req, res, info);
             case "/ai" -> {
                 Pages.Ctx c = ctx(req);
-                String tool = param(req, "tool"), config = Optional.ofNullable(req.getParameter("config")).orElse("");
-                String problem = Ai.problem(tool, config);
-                if (problem != null) { ai(res, c, null, c.t(problem), config, tool); return; }
+                String tool = param(req, "tool"), config = Optional.ofNullable(req.getParameter("config")).orElse(""), model = param(req, "model").strip();
+                String problem = Ai.problem(tool, config, model);
+                if (problem != null) {
+                    String head = Ai.PROVIDER_PROBLEM.substring(0, Ai.PROVIDER_PROBLEM.indexOf("{ids}"));
+                    String shown = problem.startsWith(head) ? c.t(Ai.PROVIDER_PROBLEM, "ids", problem.substring(head.length(), problem.length() - 1)) : c.t(problem);
+                    ai(res, c, null, shown, config, tool);
+                    return;
+                }
                 // allowed_set formda varsa isaretli modeller kaydedilir (hicbiri isaretli degilse yalnizca varsayilan model kalir)
                 List<String> allowed = req.getParameter("allowed_set") == null ? Ai.allowed()
                     : new ArrayList<>(Arrays.asList(Optional.ofNullable(req.getParameterValues("allowed")).orElse(new String[0])));
-                Ai.save(tool, config, param(req, "model").strip(), allowed);
-                Records.audit("ai_settings", "tool: " + tool + "; model: " + param(req, "model").strip(), null, null);
+                Ai.save(tool, config, model, allowed);
+                Records.audit("ai_settings", "tool: " + tool + "; model: " + model, null, null);
                 ai(res, c, c.t("AI settings saved."), null, null, null);
             }
             case "/password" -> {

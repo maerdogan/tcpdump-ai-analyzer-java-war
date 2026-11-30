@@ -1104,6 +1104,9 @@ public final class Pages {
             if (Ai.running(id) && Users.can(Users.Role.ANALYST)) sb.append("<form method=\"post\" action=\"").append(c.path()).append("/a/").append(id).append("/ai-stop\">").append(csrf(c)).append("<button class=\"danger\">").append(esc(c.t("Stop the analysis"))).append("</button></form>");
         else {
             if (Ai.failure(id) != null) sb.append("<p class=\"warn\" role=\"alert\">").append(esc(c.t(Ai.failure(id)))).append("</p>");
+            // opencode's own error may name internal hosts, so only admins see it
+            if (Ai.failureDetail(id) != null && Users.can(Users.Role.ADMIN))
+                sb.append("<details><summary>").append(esc(c.t("What opencode said"))).append("</summary><pre class=\"wrap\">").append(esc(Ai.failureDetail(id))).append("</pre></details>");
             if (model.isEmpty()) sb.append("<p class=\"hint\">").append(esc(c.t("Choose a model in Settings, AI first."))).append("</p>");
             else if (Users.can(Users.Role.ANALYST)) {
                 sb.append("<form method=\"post\" action=\"").append(c.path()).append("/a/").append(id).append("/ai\">").append(csrf(c)).append("<label>").append(esc(c.t("Model for this analysis")))

@@ -65,7 +65,7 @@ kubectl apply -f k8s/pcap-analyzer.yaml     # after setting the image in the fil
 | `PCAP_ANALYZER_REQUEST_ID_HEADER` | Header that follows a request through proxies. Default `x-request-id`. |
 | `PCAP_ANALYZER_CLIENT_IP_HEADER` | Headers that carry the original client, comma separated, tried in order. Default `x-forwarded-for,x-real-ip,true-client-ip,x-client-ip,client-ip,forwarded`. A NetScaler adds its own with *Client IP header* on the service. |
 | — | Users, groups and roles are managed by the admin under **Users**. They are kept in `users.json` in the work folder, passwords as PBKDF2 hashes. Each user sees only the captures uploaded in their group; admins see all. |
-| `PCAP_ANALYZER_OPENCODE` | Path of the opencode program for the AI analysis (a preview until 1.0.0), when it is not on the PATH or in `~/.local/bin`. Without it, everything but the AI analysis works. The tool, its configuration and the models users may pick are set under **Settings → AI**. |
+| `PCAP_ANALYZER_OPENCODE` | Path of the opencode program for the AI analysis (a preview until 1.0.0), when it is not on the PATH or in `~/.local/bin`. Without it, everything but the AI analysis works. The tool, its configuration and the models users may pick are set under **Settings → AI**. See [docs/ai-opencode.md](docs/ai-opencode.md). |
 | `PCAP_ANALYZER_HEALTH_PATHS` | More health check paths, comma separated, besides `/healthz`, `/ready`, `/actuator/health` and the like. Requests to them are marked as health checks. |
 
 ## REST API

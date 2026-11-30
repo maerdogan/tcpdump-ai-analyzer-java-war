@@ -1,0 +1,21 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "model": "corp/<model-id>",
+  "provider": {
+    "corp": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "Company LLM",
+      "options": {
+        "baseURL": "https://llm-gateway.example.com/v1",
+        "headers": {
+          "x-api-key": "{env:LLM_API_KEY}"
+        }
+      },
+      "models": {
+        "<model-id>": {
+          "name": "<model-id>"
+        }
+      }
+    }
+  }
+}
