@@ -257,6 +257,8 @@
     setupGrids(root);
     setupCharts(root);
     root.querySelectorAll("[data-submit]").forEach((el) => el.addEventListener("change", () => el.form.submit()));
+    // A form that removes much asks first; the question comes translated from the page.
+    root.querySelectorAll("form[data-confirm]").forEach((f) => f.addEventListener("submit", (e) => { if (!confirm(f.dataset.confirm)) e.preventDefault(); }));
     // data-countdown: counts down in seconds, shows data-label with {n}, and loads the page again at zero
     root.querySelectorAll("[data-countdown]").forEach((el) => {
       let n = parseInt(el.dataset.countdown, 10) || 10;

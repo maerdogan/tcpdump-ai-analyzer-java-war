@@ -161,6 +161,9 @@ public final class Pages {
         sb.append("<div class=\"columns\">\n<section class=\"panel flush\">\n<div class=\"section-head\"><h2>").append(esc(c.t("Analyzed captures"))).append("</h2>");
         if (!analyses.isEmpty() || !search.isEmpty())
             sb.append("<span class=\"hint\">").append(esc(c.t("Kept for {n} days. Everyone with the login sees this list.", "n", ttlDays))).append("</span>");
+        if (Users.can(Users.Role.ANALYST) && analyses.stream().anyMatch(m -> Boolean.TRUE.equals(m.get("_deletable"))))
+            sb.append("<form method=\"post\" action=\"").append(c.path()).append("/captures/delete\" data-confirm=\"").append(esc(c.t("Delete all the captures you may delete? This cannot be undone.")))
+              .append("\">").append(csrf(c)).append("<button class=\"link danger\">").append(esc(c.t("Delete all"))).append("</button></form>");
         sb.append("</div>\n<form class=\"list-search\" method=\"get\" action=\"").append(c.path()).append("/\" role=\"search\"><input type=\"search\" id=\"q\" name=\"q\" value=\"")
           .append(esc(search)).append("\" aria-label=\"").append(esc(c.t("Search files, cases, tags and notes"))).append("\" placeholder=\"").append(esc(c.t("Search files, cases, tags and notes"))).append("\"></form>\n");
         if (analyses.isEmpty()) {

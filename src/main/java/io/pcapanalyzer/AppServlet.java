@@ -27,7 +27,7 @@ import java.util.regex.Pattern;
  * GET  /api/a/{id}/{timeline|statuses|histogram|urls|connections|result}
  * POST /language
  */
-@WebServlet(urlPatterns = {"", "/upload", "/language", "/a/*", "/api/a/*", "/analysis/*", "/api/analysis/*", "/export/*", "/capture-guide", "/preferences", "/audit", "/trend", "/compare", "/tokens", "/tokens/*", "/filters", "/filters/*", "/api/v1/*", "/password", "/users", "/users/*", "/security", "/security/*", "/ai"})
+@WebServlet(urlPatterns = {"", "/upload", "/language", "/a/*", "/api/a/*", "/analysis/*", "/api/analysis/*", "/export/*", "/capture-guide", "/preferences", "/audit", "/trend", "/compare", "/tokens", "/tokens/*", "/filters", "/filters/*", "/api/v1/*", "/password", "/users", "/users/*", "/security", "/security/*", "/ai", "/captures/delete"})
 @MultipartConfig(maxFileSize = Settings.MAX_UPLOAD, maxRequestSize = Settings.MAX_UPLOAD + (1 << 20), fileSizeThreshold = 1 << 20)
 public class AppServlet extends HttpServlet {
     private static final Pattern ID = Pattern.compile("[0-9a-f]{16}");
@@ -828,6 +828,14 @@ public class AppServlet extends HttpServlet {
                 res.sendRedirect(req.getContextPath() + back);
             }
             case "/upload" -> upload(req, res);
+            case "/captures/delete" -> {
+                // Every capture on the list that this user may delete: an admin's are all of them, an analyst's those they uploaded.
+                int n = 0;
+                for (Map<String, Object> m : list(""))
+                    if (Boolean.TRUE.equals(m.get("_deletable")) && m.get("id") instanceof String id && ID.matcher(id).matches()) { deleteTree(dir(id)); n++; }
+                Records.audit("delete", req.getRemoteAddr(), "all: " + n);
+                res.sendRedirect(req.getContextPath() + "/");
+            }
             case "/users" -> usersPost(req, res, info);
             case "/security" -> securityPost(req, res, info);
             case "/ai" -> {
