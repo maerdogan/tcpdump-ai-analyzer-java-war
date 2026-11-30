@@ -7,7 +7,7 @@ Upload a PCAP and see where the time went: connection setup, network delay, serv
 > [!WARNING]
 > Do not expose this application to the internet. It is built for private networks and has had no independent security review. Users sign in on a sign-in page, locally or through LDAP, and sign out from the top bar; scripts use HTTP Basic or a token on the API. Users see only their own group's captures. Everything in the data folder is encrypted; after a restart nothing can be read until the setup admin signs in.
 
-It shows the same pages as the Python version, in Turkish, English, German and Spanish.
+It shows the same pages as the Python version, in Turkish, English, German and Spanish. Every feature of both editions, version 0.9.0, is listed in [docs/features.md](docs/features.md).
 
 Requires Java 17+ and Maven 3.9+ to build. The WAR needs nothing else on the server: it carries its own tshark 4.6 for Linux x86_64 with its own musl loader and libraries, and starts it through that loader, so it runs on any distribution, on Alpine and on images without a shell or `tar`. It is unpacked on first use into the work folder, or, when that folder may not run programs (`noexec`), into Tomcat's or the system's temp folder. Captures in parts are joined with `mergecap` when the system has it, else with tshark alone. On other CPUs, install tshark 4.0+ or set `PCAP_ANALYZER_TSHARK`.
 
@@ -16,6 +16,12 @@ Requires Java 17+ and Maven 3.9+ to build. The WAR needs nothing else on the ser
 ```bash
 mvn package                      # builds target/pcap-analyzer.war
 cp target/pcap-analyzer.war $CATALINA_BASE/webapps/
+```
+
+On a Tomcat of your own, hide the stack trace and version on Tomcat's error pages by adding this inside `<Host>` in `conf/server.xml`, as the Docker image does:
+
+```xml
+<Valve className="org.apache.catalina.valves.ErrorReportValve" showReport="false" showServerInfo="false"/>
 ```
 
 Open `/pcap-analyzer/` and sign in as `admin` / `admin`; a new password is asked at once. The data is kept in `data` in Tomcat's instance folder; when Tomcat's user may not write there, the app uses `~/.pcap-analyzer` and says so in the log. Settings go in `$CATALINA_BASE/bin/setenv.sh`, for example:
@@ -32,16 +38,16 @@ export PCAP_ANALYZER_WORKDIR=/var/lib/pcap-analyzer
 docker compose up -d --build     # http://localhost:8080/
 ```
 
-The `Dockerfile` builds the WAR and puts it, unpacked, on the official `tomcat:10.1-jre17-temurin` image as the root app. It runs as user 10001, keeps its data in the `/data` volume and sizes the heap from the container's memory limit. `docker-compose.yml` runs it with a read-only root, no capabilities and a 3 GB memory limit.
+The `Dockerfile` builds the WAR and puts it, unpacked, as the root app on Tomcat 11 and Java 17 from Wolfi, whose packages are rebuilt as soon as a fix is out, so the image carries no known vulnerabilities; Tomcat's error pages show no stack trace or version, and the image checks its own health. It runs as user 10001, keeps its data in the `/data` volume and sizes the heap from the container's memory limit. `docker-compose.yml` runs it with a read-only root, no capabilities and a 3 GB memory limit.
 
 ### Kubernetes
 
 ```bash
 docker build -t REGISTRY/pcap-analyzer-war:VERSION . && docker push REGISTRY/pcap-analyzer-war:VERSION
-kubectl apply -n NAMESPACE -f k8s/pcap-analyzer.yaml     # after setting the image in the file
+kubectl apply -f k8s/pcap-analyzer.yaml     # after setting the image in the file
 ```
 
-`k8s/pcap-analyzer.yaml` has a volume claim for the data, one pod (the data and the sign-in sessions belong to one instance, so it is replaced, not scaled), and a service on port 80. The pod runs as a non-root user with a read-only root, without capabilities or a service account token, and Tomcat's own folders on an `emptyDir`. The probes use `/login`. Put an Ingress with TLS in front of it; after a restart the encrypted data opens again once the setup admin signs in.
+`k8s/pcap-analyzer.yaml` has the `pcap-analyzer` namespace, a volume claim for the data, one pod (the data and the sign-in sessions belong to one instance, so it is replaced, not scaled), and a service on port 80. The pod runs as a non-root user with a read-only root, without capabilities or a service account token, and Tomcat's own folders on an `emptyDir`. The probes use `/login`. Put an Ingress with TLS in front of it; after a restart the encrypted data opens again once the setup admin signs in.
 
 ## Settings
 
@@ -58,6 +64,7 @@ kubectl apply -n NAMESPACE -f k8s/pcap-analyzer.yaml     # after setting the ima
 | `PCAP_ANALYZER_REQUEST_ID_HEADER` | Header that follows a request through proxies. Default `x-request-id`. |
 | `PCAP_ANALYZER_CLIENT_IP_HEADER` | Headers that carry the original client, comma separated, tried in order. Default `x-forwarded-for,x-real-ip,true-client-ip,x-client-ip,client-ip,forwarded`. A NetScaler adds its own with *Client IP header* on the service. |
 | — | Users, groups and roles are managed by the admin under **Users**. They are kept in `users.json` in the work folder, passwords as PBKDF2 hashes. Each user sees only the captures uploaded in their group; admins see all. |
+| `PCAP_ANALYZER_OPENCODE` | Path of the opencode program for the AI analysis (a preview until 1.0.0), when it is not on the PATH or in `~/.local/bin`. Without it, everything but the AI analysis works. The tool, its configuration and the models users may pick are set under **Settings → AI**. |
 | `PCAP_ANALYZER_HEALTH_PATHS` | More health check paths, comma separated, besides `/healthz`, `/ready`, `/actuator/health` and the like. Requests to them are marked as health checks. |
 
 ## REST API
@@ -92,7 +99,7 @@ A connection that has closed and stayed quiet for five minutes of capture time i
 
 ## Not ported
 
-HTTP/3 requests as rows in the request lists (QUIC connections and their stream counts are shown), the Python `serve` and `hash-password` commands (Tomcat serves the pages, and `set-password` replaces `hash-password`), and the Python version's job queue page (uploads through the web page are analyzed while the request waits; the REST API runs them as jobs).
+HTTP/3 requests as rows in the request lists (QUIC connections and their stream counts are shown), the Python `serve` and `hash-password` commands (Tomcat serves the pages, and `set-password` replaces `hash-password`), and the Python version's job queue page (uploads through the web page are analyzed while the request waits; the REST API runs them as jobs). Also not ported: parts-based reading of captures near 1 GB (the Java version holds one analysis in memory, so give Tomcat enough heap) and expert-information views other than the issue list.
 
 ## Tests
 
@@ -103,5 +110,3 @@ HTTP/3 requests as rows in the request lists (QUIC connections and their stream 
 - Verified against tshark's own request counts on real captures, and on synthetic captures with HTTP/2, SMTP, FTP, SIP and RTP. GeoIP lookups and LDAP, Kerberos, SMB2, Kafka, DCERPC, MQTT and AMQP response times follow the Python logic but were not tried on real traffic.
 - Texts and explanations are exported from the Python project's knowledge base.
 
-
-Parts-based reading of captures near 1 GB (the Java version holds one analysis in memory, so give Tomcat enough heap), expert-information views other than the issue list, and the Python command line.

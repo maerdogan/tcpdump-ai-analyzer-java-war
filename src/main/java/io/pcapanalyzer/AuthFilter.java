@@ -26,10 +26,28 @@ public class AuthFilter implements Filter {
         }
     }
 
+    static final String CSP = "default-src 'self'; img-src 'self' data:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
+
+    /** On every answer, the static files and the sign-in page too: what a browser may load, embed, send on and share with other sites. */
+    static void safetyHeaders(HttpServletRequest req, HttpServletResponse res) {
+        res.setHeader("Content-Security-Policy", CSP);
+        res.setHeader("X-Content-Type-Options", "nosniff");
+        res.setHeader("X-Frame-Options", "DENY");
+        res.setHeader("Referrer-Policy", "same-origin");
+        res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()");
+        res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
+        res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
+        res.setHeader("Cross-Origin-Embedder-Policy", "require-corp");
+        res.setHeader("X-Permitted-Cross-Domain-Policies", "none");
+        // HTTPS here, or at a proxy in front that says so; on plain HTTP a browser ignores it anyway
+        if (req.isSecure() || "https".equalsIgnoreCase(req.getHeader("X-Forwarded-Proto"))) res.setHeader("Strict-Transport-Security", "max-age=31536000");
+    }
+
     @Override
     public void doFilter(ServletRequest rq, ServletResponse rs, FilterChain chain) throws IOException, ServletException {
         HttpServletRequest req = (HttpServletRequest) rq;
         HttpServletResponse res = (HttpServletResponse) rs;
+        safetyHeaders(req, res);
         // forms are sent as UTF-8 without saying so; read them that way, or names such as "Yılmaz" are garbled
         if (req.getCharacterEncoding() == null) req.setCharacterEncoding("UTF-8");
         String path = req.getServletPath();
@@ -183,7 +201,7 @@ public class AuthFilter implements Filter {
     /** The least role a request needs. Reading is open to every user; changing captures needs an analyst; settings, users, tokens and the audit log need an admin. */
     static Users.Role needed(String method, String path, String info) {
         String i = info == null ? "" : info;
-        if (path.equals("/preferences") || path.equals("/audit") || path.equals("/tokens") || path.equals("/users") || path.equals("/security")) return Users.Role.ADMIN;
+        if (path.equals("/preferences") || path.equals("/audit") || path.equals("/tokens") || path.equals("/users") || path.equals("/security") || path.equals("/ai")) return Users.Role.ADMIN;
         boolean write = !method.equals("GET") && !method.equals("HEAD");
         if (!write) return Users.Role.VIEWER;
         if (path.equals("/language") || path.equals("/password")) return Users.Role.VIEWER;
