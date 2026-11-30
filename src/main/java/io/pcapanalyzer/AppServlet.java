@@ -27,7 +27,7 @@ import java.util.regex.Pattern;
  * GET  /api/a/{id}/{timeline|statuses|histogram|urls|connections|result}
  * POST /language
  */
-@WebServlet(urlPatterns = {"", "/upload", "/language", "/a/*", "/api/a/*", "/analysis/*", "/api/analysis/*", "/export/*", "/capture-guide", "/preferences", "/audit", "/trend", "/compare", "/tokens", "/tokens/*", "/filters", "/filters/*", "/api/v1/*", "/password", "/users", "/users/*", "/security", "/security/*", "/ai", "/captures/delete"})
+@WebServlet(urlPatterns = {"", "/upload", "/language", "/a/*", "/api/a/*", "/analysis/*", "/api/analysis/*", "/export/*", "/capture-guide", "/preferences", "/audit", "/trend", "/compare", "/tokens", "/tokens/*", "/filters", "/filters/*", "/api/v1/*", "/password", "/users", "/users/*", "/security", "/security/*", "/ai", "/captures/delete", "/audit.csv"})
 @MultipartConfig(maxFileSize = Settings.MAX_UPLOAD, maxRequestSize = Settings.MAX_UPLOAD + (1 << 20), fileSizeThreshold = 1 << 20)
 public class AppServlet extends HttpServlet {
     private static final Pattern ID = Pattern.compile("[0-9a-f]{16}");
@@ -191,7 +191,7 @@ public class AppServlet extends HttpServlet {
     }
 
     private static boolean allowed(HttpServletRequest req, HttpServletResponse res) throws IOException {
-        for (String id : named(req)) if (!visible(id)) { res.sendError(404); return false; }
+        for (String id : named(req)) if (!visible(id)) { Records.audit("denied", "The capture belongs to another group.", id, null, "denied"); res.sendError(404); return false; }
         return true;
     }
 
@@ -271,8 +271,32 @@ public class AppServlet extends HttpServlet {
             case "/security" -> security(res, c, null, null);
             case "/ai" -> ai(res, c, null, null, null, null);
             case "/audit" -> {
-                String event = Inspect.str(req.getParameterMap(), "event");
-                html(res, 200, Pages.layout(c, c.t("Activity log"), "audit", "", Pages.auditPage(c, Records.readAudit(event, 500), event), recent(), null));
+                Map<String, String[]> q = req.getParameterMap();
+                String event = Inspect.str(q, "event"), user = Inspect.str(q, "user"), outcome = Inspect.str(q, "outcome"), text = Inspect.str(q, "q");
+                List<String> names = new ArrayList<>();
+                names.add(Settings.adminUser());
+                for (Map<String, Object> u : Users.list()) if (!names.contains(String.valueOf(u.get("name")))) names.add(String.valueOf(u.get("name")));
+                Set<String> live = new HashSet<>();
+                for (Map<String, Object> m : list("")) live.add(String.valueOf(m.get("id")));
+                html(res, 200, Pages.layout(c, c.t("Activity log"), "audit", "", Pages.auditPage(c, Records.readAudit(event, user, outcome, text, 1000), event, user, outcome, text, names, live,
+                        req.getQueryString()), recent(), null));
+            }
+            case "/audit.csv" -> {
+                Map<String, String[]> q = req.getParameterMap();
+                List<Map<String, Object>> rows = Records.readAudit(Inspect.str(q, "event"), Inspect.str(q, "user"), Inspect.str(q, "outcome"), Inspect.str(q, "q"), Records.AUDIT_KEEP);
+                Records.audit("audit_export", rows.size() + " lines", null, null);
+                StringBuilder sb = new StringBuilder(String.join(",", Records.AUDIT_FIELDS)).append("\r\n");
+                for (Map<String, Object> r : rows) {
+                    List<String> cells = new ArrayList<>();
+                    for (String k : Records.AUDIT_FIELDS) {
+                        String v = k.equals("time") ? java.time.Instant.ofEpochMilli((long) (Optional.ofNullable(Analysis.dn(r.get("time"))).orElse(0.0) * 1000)).atZone(java.time.ZoneId.systemDefault()).truncatedTo(java.time.temporal.ChronoUnit.SECONDS).toOffsetDateTime().toString()
+                                : String.valueOf(r.getOrDefault(k, ""));
+                        if (!v.isEmpty() && "=+-@\t\r".indexOf(v.charAt(0)) >= 0) v = "'" + v;  // a spreadsheet must not run a cell as a formula
+                        cells.add("\"" + v.replace("\"", "\"\"") + "\"");
+                    }
+                    sb.append(String.join(",", cells)).append("\r\n");
+                }
+                download(res, "text/csv; charset=utf-8", "activity-log.csv", sb.toString().getBytes(StandardCharsets.UTF_8));
             }
             case "/trend" -> trend(req, res, c);
             case "/compare" -> compare(req, res, c);
@@ -296,7 +320,7 @@ public class AppServlet extends HttpServlet {
         if (p.length < 2 || !ID.matcher(p[0]).matches()) { res.sendError(404); return; }
         Map<String, Object> meta = read(dir(p[0]).resolve("meta.json")), result = read(dir(p[0]).resolve("result.json"));
         if (meta == null || result == null) { res.sendError(404); return; }
-        Records.audit("export", req.getRemoteAddr(), info);
+        Records.audit("export", info.substring(p[0].length() + 1), p[0], (String) meta.get("filename"));
         String base = Path.of((String) meta.get("filename")).getFileName().toString().replaceAll("\\.[^.]*$", "");
         if (p.length == 3 && p[1].equals("conn") && p[2].endsWith(".pcapng")) {
             String n = p[2].substring(0, p[2].length() - 7);
@@ -362,11 +386,11 @@ public class AppServlet extends HttpServlet {
                 if (!Passwords.matches(adminPassword)) { security(res, c, null, c.t("The current password is not correct.")); return; }
                 Vault.setUp(adminPassword, key);
                 PARSED.clear();
-                Records.audit("vault_set_up", req.getRemoteAddr(), "");
+                Records.audit("vault_set_up", "", null, null);
                 security(res, c, c.t("The master key is set. Every file in the data folder is now encrypted."), null);
             } else {
                 Vault.changeMaster(key);
-                Records.audit("master_key_changed", req.getRemoteAddr(), "");
+                Records.audit("master_key_changed", "", null, null);
                 security(res, c, c.t("The master key was changed."), null);
             }
         } catch (java.security.GeneralSecurityException e) {
@@ -393,7 +417,7 @@ public class AppServlet extends HttpServlet {
             String problem = Ldap.problem(ls);
             if (problem != null) { users(res, c, null, c.t(problem)); return; }
             Ldap.save(ls);
-            Records.audit("ldap_settings", req.getRemoteAddr(), ls.get("url"));
+            Records.audit("ldap_settings", ls.get("url"), null, null);
             users(res, c, c.t("LDAP settings saved."), null);
             return;
         }
@@ -403,7 +427,7 @@ public class AppServlet extends HttpServlet {
             String problem = Users.groupProblem(gname);
             if (problem != null) { users(res, c, null, c.t(problem)); return; }
             Users.addGroup(gname, req.getParameter("description"));
-            Records.audit("group_added", req.getRemoteAddr(), gname);
+            Records.audit("group_added", "", null, gname);
             users(res, c, c.t("Group {name} was added.", "name", gname), null);
             return;
         }
@@ -411,12 +435,12 @@ public class AppServlet extends HttpServlet {
             String gname = p[1];
             if (p[2].equals("update")) {
                 if (!Users.updateGroup(gname, req.getParameter("description"))) { res.sendError(404); return; }
-                Records.audit("group_changed", req.getRemoteAddr(), gname);
+                Records.audit("group_changed", "", null, gname);
             } else if (p[2].equals("delete")) {
                 String why = Users.deleteGroup(gname);
                 if ("missing".equals(why)) { res.sendError(404); return; }
                 if ("users".equals(why)) { users(res, c, null, c.t("Group {name} still has users. Move them to another group first.", "name", gname)); return; }
-                Records.audit("group_deleted", req.getRemoteAddr(), gname);
+                Records.audit("group_deleted", "", null, gname);
             } else { res.sendError(404); return; }
             res.sendRedirect(req.getContextPath() + "/users");
             return;
@@ -428,7 +452,7 @@ public class AppServlet extends HttpServlet {
             if (problem != null) { users(res, c, null, c.t(problem, "n", Passwords.MIN_LENGTH)); return; }
             if (fullName == null || fullName.isBlank()) { users(res, c, null, c.t("Enter the person's full name.")); return; }
             Users.add(name, fullName, employeeId, group, role, password, ldap);
-            Records.audit("user_added", req.getRemoteAddr(), name + " " + group + " " + role.key());
+            Records.audit("user_added", "group: " + group + "; role: " + role.key() + "; " + (ldap ? "LDAP" : "local"), null, name);
             users(res, c, c.t("{name} was added.", "name", name), null);
             return;
         }
@@ -440,19 +464,26 @@ public class AppServlet extends HttpServlet {
                 String problem = role == null ? "Choose a role." : Users.problem(who, group, null, false);
                 if (problem != null) { users(res, c, null, c.t(problem)); return; }
                 if (fullName != null && fullName.isBlank()) { users(res, c, null, c.t("Enter the person's full name.")); return; }
+                Map<String, Object> before = Users.list().stream().filter(u -> who.equals(u.get("name"))).findFirst().orElse(Map.of());
                 ok = Users.update(who, fullName, employeeId, group, role, null);
-                Records.audit("user_changed", req.getRemoteAddr(), who + " " + group + " " + role.key());
+                List<String> changes = new ArrayList<>();
+                for (String[] kv : new String[][] {{"full_name", fullName}, {"employee_id", employeeId}, {"group", group}, {"role", role.key()}}) {
+                    if (kv[1] == null) continue;
+                    String was = String.valueOf(before.getOrDefault(kv[0], "")), now = kv[1].strip();
+                    if (!was.equals(now)) changes.add(kv[0] + ": " + (was.isEmpty() ? "-" : was) + " → " + (now.isEmpty() ? "-" : now));
+                }
+                Records.audit("user_changed", changes.isEmpty() ? "no change" : String.join("; ", changes), null, who);
             }
             case "password" -> {
                 if (Users.isLdap(who)) { users(res, c, null, c.t("An LDAP user's password is set in the directory.")); return; }
                 String problem = Users.problem(who, null, password == null ? "" : password, false);
                 if (problem != null) { users(res, c, null, c.t(problem, "n", Passwords.MIN_LENGTH)); return; }
                 ok = Users.update(who, null, null, null, null, password);
-                Records.audit("user_password", req.getRemoteAddr(), who);
+                Records.audit("user_password", "", null, who);
             }
             case "delete" -> {
                 ok = Users.delete(who);
-                Records.audit("user_deleted", req.getRemoteAddr(), who);
+                Records.audit("user_deleted", "", null, who);
             }
             default -> { res.sendError(404); return; }
         }
@@ -497,6 +528,7 @@ public class AppServlet extends HttpServlet {
             ma = read(dir(ia).resolve("meta.json")); mb = read(dir(ib).resolve("meta.json"));
             Map<String, Object> ra = read(dir(ia).resolve("result.json")), rb = read(dir(ib).resolve("result.json"));
             if (ma != null && mb != null && ra != null && rb != null) {
+                Records.audit("compare", "with " + mb.get("filename") + " (" + ib + ")", ia, (String) ma.get("filename"));
                 if ("points".equals(Inspect.str(q, "mode"))) {
                     Double offset = null;
                     String raw = Optional.ofNullable(Inspect.str(q, "offset_ms")).orElse("").strip().replace(',', '.');
@@ -554,6 +586,7 @@ public class AppServlet extends HttpServlet {
         Map<String, Object> meta = read(dir(id).resolve("meta.json")), result = read(dir(id).resolve("result.json"));
         if (meta == null || result == null) { res.sendError(404); return; }
         seen(id);
+        if (parts.length == 1 && req.getHeader("HX-Request") == null) Records.audit("view", "", id, (String) meta.get("filename"));
         if (!(result.get("version") instanceof Number v) || v.intValue() < Analysis.RESULT_VERSION) {
             String body = Pages.crumbs(c, new String[][] {{c.t("Captures"), c.path() + "/"}, {(String) meta.get("filename"), null}})
                     + "<p class=\"warn\">" + Fmt.esc(c.t("This analysis was saved by an older version. Analyze the capture again to see TLS details.")) + "</p>"
@@ -811,7 +844,7 @@ public class AppServlet extends HttpServlet {
         String path = req.getServletPath();
         String info = req.getPathInfo() == null ? "" : req.getPathInfo().substring(1);
         if (path.equals("/api/v1")) { if (allowed(req, res)) apiV1(req, res, info, "POST"); return; }
-        if (!csrfOk(req)) { res.sendError(403, "Invalid form token"); return; }
+        if (!csrfOk(req)) { Records.audit("denied", "Invalid form token", null, null, "denied"); res.sendError(403, "Invalid form token"); return; }
         if (!allowed(req, res)) return;
         switch (path) {
             case "/language" -> {
@@ -832,8 +865,11 @@ public class AppServlet extends HttpServlet {
                 // Every capture on the list that this user may delete: an admin's are all of them, an analyst's those they uploaded.
                 int n = 0;
                 for (Map<String, Object> m : list(""))
-                    if (Boolean.TRUE.equals(m.get("_deletable")) && m.get("id") instanceof String id && ID.matcher(id).matches()) { deleteTree(dir(id)); n++; }
-                Records.audit("delete", req.getRemoteAddr(), "all: " + n);
+                    if (Boolean.TRUE.equals(m.get("_deletable")) && m.get("id") instanceof String id && ID.matcher(id).matches()) {
+                        Records.audit("delete", "Delete all", id, (String) m.get("filename"));
+                        deleteTree(dir(id));
+                        n++;
+                    }
                 res.sendRedirect(req.getContextPath() + "/");
             }
             case "/users" -> usersPost(req, res, info);
@@ -847,7 +883,7 @@ public class AppServlet extends HttpServlet {
                 List<String> allowed = req.getParameter("allowed_set") == null ? Ai.allowed()
                     : new ArrayList<>(Arrays.asList(Optional.ofNullable(req.getParameterValues("allowed")).orElse(new String[0])));
                 Ai.save(tool, config, param(req, "model").strip(), allowed);
-                Records.audit("ai_settings", req.getRemoteAddr(), tool);
+                Records.audit("ai_settings", "tool: " + tool + "; model: " + param(req, "model").strip(), null, null);
                 ai(res, c, c.t("AI settings saved."), null, null, null);
             }
             case "/password" -> {
@@ -861,7 +897,7 @@ public class AppServlet extends HttpServlet {
                     if (err == null) { String pr = Users.problem(me.name(), null, nw, false); if (pr != null) err = c.t(pr, "n", Passwords.MIN_LENGTH); }
                     if (err != null) { html(res, 422, Pages.layout(c, c.t("Password"), "password", "", Pages.passwordPage(c, err), recent(), null)); return; }
                     Users.setOwnPassword(me.name(), nw);
-                    Records.audit("password", req.getRemoteAddr(), me.name());
+                    Records.audit("password_changed", "", null, null);
                     res.sendRedirect(req.getContextPath() + "/");
                     return;
                 }
@@ -876,7 +912,7 @@ public class AppServlet extends HttpServlet {
                 if (Vault.isSetUp()) {
                     try { Vault.changeAdminPassword(current, next); } catch (java.security.GeneralSecurityException e) { throw new IOException(e); }
                 } else Passwords.save(next);
-                Records.audit("password", req.getRemoteAddr(), "");
+                Records.audit("password_changed", "", null, null);
                 res.sendRedirect(req.getContextPath() + (Vault.isSetUp() ? "/preferences" : "/security"));
             }
             case "/preferences" -> {
@@ -887,7 +923,7 @@ public class AppServlet extends HttpServlet {
                 catch (NumberFormatException e) { preferences(req, res, ctx(req), null, ctx(req).t("The slow limit must be a number of seconds.")); return; }
                 if (!bad.isEmpty()) { preferences(req, res, ctx(req), null, ctx(req).t("These lines could not be read: {lines}", "lines", String.join("; ", bad))); return; }
                 Records.saveThresholds(slow, targets);
-                Records.audit("thresholds", req.getRemoteAddr(), "");
+                Records.audit("thresholds", "", null, null);
                 res.sendRedirect(req.getContextPath() + "/preferences");
             }
             case "/filters" -> {
@@ -908,14 +944,14 @@ public class AppServlet extends HttpServlet {
                 String[] tp = info.split("/");
                 if (tp.length == 2 && tp[1].equals("delete") && tp[0].matches("[0-9a-f]{8}")) {
                     Records.revokeToken(tp[0]);
-                    Records.audit("token_revoked", req.getRemoteAddr(), tp[0]);
+                    Records.audit("token_revoked", "", null, tp[0]);
                     res.sendRedirect(req.getContextPath() + "/preferences");
                     return;
                 }
                 String name = cut(req.getParameter("name"), 80);
                 if (name.isEmpty()) { res.sendError(400); return; }
                 String token = Records.createToken(name);
-                Records.audit("token_created", req.getRemoteAddr(), name);
+                Records.audit("token_created", "", null, name);
                 preferences(req, res, ctx(req), token, null);
             }
             case "/a" -> {
@@ -923,24 +959,24 @@ public class AppServlet extends HttpServlet {
                 if (p.length != 2 || !ID.matcher(p[0]).matches() || !Files.isDirectory(dir(p[0]))) { res.sendError(404); return; }
                 if (p[1].equals("baseline")) {
                     Records.setBaseline(p[0]);
-                    Records.audit("baseline", req.getRemoteAddr(), p[0]);
+                    Records.audit("baseline", "", p[0], null);
                     res.sendRedirect(req.getContextPath() + "/a/" + p[0]);
                 } else if (p[1].equals("ai")) {
                     Map<String, Object> r = read(dir(p[0]).resolve("result.json"));
                     if (r == null) { res.sendError(404); return; }
                     String problem = Ai.start(p[0], Ai.prompt(r, ctx(req).lang(), req.getParameter("privacy") != null), req.getParameter("model"));
-                    if (problem == null) Records.audit("ai_opinion", req.getRemoteAddr(), p[0]);
+                    if (problem == null) Records.audit("ai_opinion", "model: " + Optional.ofNullable(req.getParameter("model")).orElse("") + (req.getParameter("privacy") != null ? "; masked" : ""), p[0], null);
                     res.sendRedirect(req.getContextPath() + "/a/" + p[0] + "?tab=ai" + (problem == null ? "" : "&problem=1"));
                 } else if (p[1].equals("ai-ask")) {
                     String problem = Ai.followUp(p[0], req.getParameter("question"), req.getParameter("model"), req.getParameter("privacy") != null);
-                    if (problem == null) Records.audit("ai_followup", req.getRemoteAddr(), p[0]);
+                    if (problem == null) Records.audit("ai_followup", cut(req.getParameter("question"), 300), p[0], null);
                     res.sendRedirect(req.getContextPath() + "/a/" + p[0] + "?tab=ai" + (problem == null ? "" : "&problem=1"));
                 } else if (p[1].equals("ai-stop")) {
-                    if (Ai.stop(p[0])) Records.audit("ai_stopped", req.getRemoteAddr(), p[0]);
+                    if (Ai.stop(p[0])) Records.audit("ai_stopped", "", p[0], null);
                     res.sendRedirect(req.getContextPath() + "/a/" + p[0] + "?tab=ai");
                 } else if (p[1].equals("delete")) {
-                    if (!mayDelete(p[0])) { res.sendError(403, "Only the one who uploaded it, or an admin, can delete this capture."); return; }
-                    Records.audit("delete", req.getRemoteAddr(), p[0]);
+                    if (!mayDelete(p[0])) { Records.audit("denied", "Only the one who uploaded it, or an admin, can delete this capture.", p[0], null, "denied"); res.sendError(403, "Only the one who uploaded it, or an admin, can delete this capture."); return; }
+                    Records.audit("delete", "", p[0], null);
                     deleteTree(dir(p[0]));
                     res.sendRedirect(req.getContextPath() + "/");
                 } else if (p[1].equals("notes")) {
@@ -949,7 +985,7 @@ public class AppServlet extends HttpServlet {
                     n.put("tags", cut(req.getParameter("tags"), 200));
                     n.put("note", cut(req.getParameter("note"), 4000));
                     Vault.writeText(dir(p[0]).resolve("notes.json"), Json.write(n));
-                    Records.audit("notes", req.getRemoteAddr(), p[0]);
+                    Records.audit("notes", "case: " + n.get("case") + "; tags: " + n.get("tags"), p[0], null);
                     res.sendRedirect(req.getContextPath() + "/a/" + p[0]);
                 } else res.sendError(404);
             }
@@ -981,10 +1017,11 @@ public class AppServlet extends HttpServlet {
             if (p.length >= 1 && p[0].equals("analyses")) {
                 if (p.length == 1 && method.equals("GET")) { json(res, list("")); return; }
                 if (p.length >= 2 && !ID.matcher(p[1]).matches()) { apiError(res, 404, "No such analysis."); return; }
+                if (p.length >= 2 && method.equals("GET") && Files.isDirectory(dir(p[1]))) Records.audit("api_read", p.length > 2 ? String.join("/", Arrays.copyOfRange(p, 2, p.length)) : "", p[1], null);
                 if (p.length == 2 && method.equals("DELETE")) {
                     if (!Files.isDirectory(dir(p[1]))) { apiError(res, 404, "No such analysis."); return; }
-                    if (!mayDelete(p[1])) { apiError(res, 403, "Only the one who uploaded it, or an admin, can delete this capture."); return; }
-                    Records.audit("delete", req.getRemoteAddr(), p[1]);
+                    if (!mayDelete(p[1])) { Records.audit("denied", "Only the one who uploaded it, or an admin, can delete this capture.", p[1], null, "denied"); apiError(res, 403, "Only the one who uploaded it, or an admin, can delete this capture."); return; }
+                    Records.audit("api_delete", "", p[1], null);
                     deleteTree(dir(p[1]));
                     res.setStatus(204);
                     return;
@@ -1125,6 +1162,7 @@ public class AppServlet extends HttpServlet {
             Files.copy(in, cap);
         }
         String name = Path.of(Optional.ofNullable(part.getSubmittedFileName()).orElse("capture")).getFileName().toString();
+        Records.audit(api ? "api_upload" : "upload", Fmt.size(Files.size(cap)), id, name);
         Path keylog = null;
         try {
             // Several key logs, such as one per TLS leg on both sides of a NetScaler, are joined into one.
@@ -1186,15 +1224,24 @@ public class AppServlet extends HttpServlet {
                 final Path fcap = cap, fkey = keylog, frsa = rsa;
                 final List<String> fdecode = decode;
                 final String ffilter = filter, fname = name, fclient = req.getRemoteAddr();
+                final Users.Current fwho = Users.current();
+                final Map<String, String> fctx = Records.context();
                 JOBS.put(id, new String[] {"waiting", null, null});
                 EXECUTOR.submit(() -> {
                     JOBS.get(id)[0] = "running";
+                    // the activity log names who uploaded the capture and from where, as the request is over by now
+                    Users.set(fwho);
+                    Records.context(fctx);
                     try {
                         Runner.analyze(id, dir, fcap, fkey, frsa, fdecode, ffilter, fname, fclient);
                         JOBS.get(id)[0] = "done"; JOBS.get(id)[1] = id;
                     } catch (TShark.TsharkException | IOException | RuntimeException e) {
                         deleteTree(dir);
+                        Records.audit("analyzed", String.valueOf(e.getMessage()), id, fname, "failed");
                         JOBS.get(id)[0] = "failed"; JOBS.get(id)[2] = String.valueOf(e.getMessage());
+                    } finally {
+                        Users.set(null);
+                        Records.context(null);
                     }
                 });
                 res.setStatus(202);
@@ -1207,6 +1254,7 @@ public class AppServlet extends HttpServlet {
             res.sendRedirect(req.getContextPath() + "/a/" + id);
         } catch (TShark.TsharkException e) {
             deleteTree(dir);
+            Records.audit("analyzed", e.getMessage(), id, name, "failed");
             if (api) { res.setStatus(422); Map<String, Object> out = new LinkedHashMap<>(); out.put("error", e.getMessage()); json(res, out); }
             else fail(res, c, e.getMessage());
         }

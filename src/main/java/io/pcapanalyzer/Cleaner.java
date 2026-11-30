@@ -64,9 +64,10 @@ public class Cleaner implements ServletContextListener {
                 // an analysis still running has no meta yet; give it a day before it counts as left over
                 if (!Files.exists(d.resolve("meta.json")) && Files.getLastModifiedTime(d).toMillis() > System.currentTimeMillis() - 86_400_000L) continue;
                 if (lastUse(d) >= cutoff) continue;
+                String name = Records.captureName(d.getFileName().toString());
                 try (var walk = Files.walk(d)) { walk.sorted(java.util.Comparator.reverseOrder()).forEach(p -> { try { Files.deleteIfExists(p); } catch (IOException ignored) { } }); }
                 removed++;
-                Records.audit("expired", "server", d.getFileName().toString());
+                Records.audit("expired", "not opened for " + Settings.ttlDays() + " days", d.getFileName().toString(), name);
             }
         } catch (IOException | RuntimeException ex) {
             LOG.warning("Cleaning up old analyses failed: " + ex);

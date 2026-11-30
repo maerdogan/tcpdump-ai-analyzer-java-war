@@ -162,7 +162,10 @@ Everything in the data folder is encrypted: captures, analyses, cached statistic
 
 ## Activity log and retention
 
-- The **activity log** records sign-ins, uploads, downloads, deletions and settings changes with the user, address and time. It is kept encrypted line by line in a file whose name says nothing about it, so lines are added while the data is locked too.
+- The **activity log** says who did what, on what, from where, when and how it ended. Each line holds the time, the user with their role and group (and whether an API token was used), the address, browser, method and path, the event, the target (the capture's file name and id, or the user, group, token or setting changed), the outcome (done, refused or failed) and a detail, such as a user's role before and after a change.
+- It records sign-ins and failed sign-ins, sign-outs, password changes, uploads and finished or failed analyses, opened and compared captures, captures read through the API, downloads, followed connections, notes, baselines, deletions (one line per capture on Delete all), removals after the retention time, refused requests (a role that may not, a capture of another group, a wrong form token), users, groups, tokens, LDAP, AI and encryption changes, and files changed by hand.
+- The Activity log page filters by user, event, outcome and text, links to captures that still exist, and downloads the filtered lines as CSV; the download itself is logged.
+- With `PCAP_ANALYZER_AUDIT_STDOUT=1` each line is also printed as JSON (`{"audit": {...}}`) on standard output, for a log collector or SIEM. The log in the data folder is kept encrypted line by line in a file whose name says nothing about it, so lines are added while the data is locked too.
 - **Retention:** an analysis nobody opened for `PCAP_ANALYZER_TTL_DAYS` days (7 by default) is deleted at start and every hour, counting from its last view. Leftover temporary files that can hold captures or keys are removed too.
 
 ## REST API, command line and CI

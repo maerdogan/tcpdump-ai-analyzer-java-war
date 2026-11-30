@@ -11,7 +11,7 @@ import java.util.regex.Pattern;
 /** Small records kept beside the analyses: limits, baseline, activity log and API tokens. */
 public final class Records {
     public static final String TOKEN_PREFIX = "pat_";
-    private static final int AUDIT_KEEP = 10_000;
+    static final int AUDIT_KEEP = 10_000;
     private static final Object LOCK = new Object();
 
     private Records() {}
@@ -108,12 +108,62 @@ public final class Records {
         }
     }
 
-    public static void audit(String event, String client, String detail) {
-        Map<String, Object> m = new LinkedHashMap<>();
-        m.put("time", System.currentTimeMillis() / 1000.0); m.put("event", event); m.put("client", client);
+    /** What one line of the activity log holds: when, who (user, role, group, and token when an API token was used), from where (address and
+     *  browser), what (event and outcome, the method and path asked for) and on what (the capture id and file name, or the user, group or
+     *  setting changed), with a free text detail. */
+    public static final List<String> AUDIT_FIELDS = List.of("time", "event", "outcome", "user", "role", "group", "via", "client", "agent", "method", "path", "target", "name", "detail");
+    private static final ThreadLocal<Map<String, String>> CTX = new ThreadLocal<>();
+    private static final Pattern CAPTURE_ID = Pattern.compile("[0-9a-f]{16}");
+
+    /** Where the request of this thread came from; AuthFilter sets it for every request, and a background job takes it along. */
+    public static Map<String, String> context() { return CTX.get(); }
+    public static void context(Map<String, String> c) { if (c == null) CTX.remove(); else CTX.set(c); }
+    public static Map<String, String> contextOf(jakarta.servlet.http.HttpServletRequest req) {
+        Map<String, String> c = new HashMap<>();
+        c.put("client", req.getRemoteAddr());
+        String agent = req.getHeader("User-Agent");
+        c.put("agent", agent == null ? "" : agent.length() > 200 ? agent.substring(0, 200) : agent);
+        c.put("method", req.getMethod());
+        c.put("path", req.getRequestURI().substring(req.getContextPath().length()));
+        return c;
+    }
+
+    public static void audit(String event, String client, String detail) { write(event, detail, null, null, "ok", null, client); }
+    public static void audit(String event, String detail, String target, String name) { write(event, detail, target, name, "ok", null, null); }
+    public static void audit(String event, String detail, String target, String name, String outcome) { write(event, detail, target, name, outcome, null, null); }
+    /** For a sign-in that failed: the name that was tried, as nobody is signed in. */
+    public static void auditAs(String user, String event, String detail, String outcome) { write(event, detail, null, null, outcome, user == null ? "" : user, null); }
+
+    @SuppressWarnings("unchecked")
+    static String captureName(String id) {
+        try {
+            Path meta = Settings.workdir().resolve(id).resolve("meta.json");
+            if (!Files.exists(meta)) return null;
+            Object m = Json.parse(Vault.readText(meta));
+            return m instanceof Map ? (String) ((Map<String, Object>) m).get("filename") : null;
+        } catch (Exception e) { return null; }  // locked or damaged: the id alone is logged
+    }
+
+    private static String cut(String s, int n) { return s == null ? "" : s.length() > n ? s.substring(0, n) : s; }
+
+    private static void write(String event, String detail, String target, String name, String outcome, String user, String client) {
+        Map<String, String> ctx = CTX.get();
         Users.Current who = Users.current();
-        m.put("user", who == null ? "" : who.name());
-        m.put("detail", detail == null ? "" : detail.length() > 300 ? detail.substring(0, 300) : detail);
+        if (target != null && name == null && CAPTURE_ID.matcher(target).matches()) name = captureName(target);
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("time", System.currentTimeMillis() / 1000.0); m.put("event", event); m.put("outcome", outcome == null ? "ok" : outcome);
+        m.put("user", user != null ? user : who == null ? "" : who.name());
+        if (who != null && user == null) {
+            m.put("role", who.role().key());
+            if (who.group() != null) m.put("group", who.group());
+            if (who.name().equals("api-token")) m.put("via", "token");
+        }
+        m.put("client", ctx != null ? ctx.get("client") : client == null ? "" : client);
+        if (ctx != null) for (String k : new String[] {"agent", "method", "path"}) if (!ctx.getOrDefault(k, "").isEmpty()) m.put(k, ctx.get(k));
+        if (target != null && !target.isEmpty()) m.put("target", cut(target, 300));
+        if (name != null && !name.isEmpty()) m.put("name", cut(name, 300));
+        m.put("detail", cut(detail, 1000));
+        if ("1".equals(System.getenv("PCAP_ANALYZER_AUDIT_STDOUT"))) System.out.println(Json.write(Map.of("audit", m)));  // for a log collector or SIEM
         synchronized (LOCK) {
             try {
                 Files.createDirectories(Settings.workdir());
@@ -134,7 +184,20 @@ public final class Records {
     }
 
     @SuppressWarnings("unchecked")
-    public static List<Map<String, Object>> readAudit(String event, int limit) {
+    public static List<Map<String, Object>> readAudit(String event, int limit) { return readAudit(event, null, null, null, limit); }
+
+    private static boolean matches(Map<String, Object> r, String event, String user, String outcome, String text) {
+        if (event != null && !event.equals(r.get("event"))) return false;
+        if (user != null && !user.equalsIgnoreCase(String.valueOf(r.get("user")))) return false;
+        if (outcome != null && !outcome.equals(r.get("outcome"))) return false;
+        if (text == null) return true;
+        StringBuilder hay = new StringBuilder();
+        for (String k : AUDIT_FIELDS) if (!k.equals("time")) hay.append(r.getOrDefault(k, "")).append(' ');
+        return hay.toString().toLowerCase(Locale.ROOT).contains(text.toLowerCase(Locale.ROOT));
+    }
+
+    @SuppressWarnings("unchecked")
+    public static List<Map<String, Object>> readAudit(String event, String user, String outcome, String text, int limit) {
         List<Map<String, Object>> out = new ArrayList<>();
         try {
             List<String> lines;
@@ -145,7 +208,8 @@ public final class Records {
                     if (!l.startsWith("{")) l = new String(Vault.openBytes(Base64.getDecoder().decode(l), auditFile()), StandardCharsets.UTF_8);
                     else if (Vault.isSetUp()) { Vault.alert(auditFile(), "A plain line was added to the activity log by hand."); continue; }
                     Map<String, Object> r = (Map<String, Object>) Json.parse(l);
-                    if (event == null || event.equals(r.get("event"))) out.add(r);
+                    for (String k : AUDIT_FIELDS) r.putIfAbsent(k, k.equals("outcome") ? "ok" : "");
+                    if (matches(r, event, user, outcome, text)) out.add(r);
                 } catch (RuntimeException ignored) { }
             }
         } catch (IOException ignored) { }

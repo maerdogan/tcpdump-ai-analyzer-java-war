@@ -1158,15 +1158,66 @@ public final class Pages {
         return sb.toString();
     }
 
-    public static String auditPage(Ctx c, List<Map<String, Object>> rows, String event) {
-        StringBuilder sb = new StringBuilder("<header class=\"page-head\"><div><h1>" + esc(c.t("Activity log")) + "</h1><p class=\"muted\">" + esc(c.t("The login is shared, so this shows events, addresses and times, not people.")) + "</p></div></header>");
-        sb.append("<section class=\"panel\"><form method=\"get\" action=\"").append(c.path()).append("/audit\" class=\"inline\"><label>").append(esc(c.t("Event"))).append(" <select id=\"event\" name=\"event\" data-submit><option value=\"\">").append(esc(c.t("All"))).append("</option>");
-        for (String e : new String[] {"upload", "delete", "export", "notes", "baseline", "thresholds", "token_created", "token_revoked", "login_failed"})
-            sb.append("<option").append(e.equals(event) ? " selected" : "").append(">").append(e).append("</option>");
-        sb.append("</select></label></form></section>");
+    /** Every event of the activity log, with the words the page shows for it. */
+    static final Map<String, String> AUDIT_LABELS = new LinkedHashMap<>();
+    static {
+        String[] pairs = {"login", "Signed in", "login_failed", "Sign-in failed", "logout", "Signed out", "password_changed", "Changed their password",
+            "denied", "Refused", "upload", "Uploaded a capture", "analyzed", "Analysis finished", "view", "Opened a capture", "compare", "Compared captures",
+            "export", "Downloaded", "notes", "Saved notes", "baseline", "Set the baseline", "ai_opinion", "Asked the AI for an analysis",
+            "ai_followup", "Asked the AI a follow-up question", "ai_stopped", "Stopped the AI analysis", "delete", "Deleted a capture",
+            "expired", "Removed after the retention time", "api_upload", "Uploaded a capture through the API", "api_read", "Read a capture through the API",
+            "api_delete", "Deleted a capture through the API", "thresholds", "Changed the thresholds", "token_created", "Made an API token",
+            "token_revoked", "Revoked an API token", "user_added", "Added a user", "user_changed", "Changed a user", "user_password", "Reset a user's password",
+            "user_deleted", "Deleted a user", "group_added", "Added a group", "group_changed", "Changed a group", "group_deleted", "Deleted a group",
+            "ldap_settings", "Changed the LDAP settings", "ai_settings", "Changed the AI settings", "vault_set_up", "Set the master key",
+            "master_key_changed", "Changed the master key", "file_tampered", "A file was changed by hand", "audit_export", "Downloaded the activity log"};
+        for (int i = 0; i < pairs.length; i += 2) AUDIT_LABELS.put(pairs[i], pairs[i + 1]);
+    }
+    static final Map<String, String> OUTCOME_LABELS = Map.of("ok", "Done", "denied", "Refused", "failed", "Failed");
+
+    private static String select(Ctx c, String name, String label, Map<String, String> options, String chosen) {
+        StringBuilder sb = new StringBuilder("<label>").append(esc(c.t(label))).append(" <select name=\"").append(name).append("\" data-submit><option value=\"\">").append(esc(c.t("All"))).append("</option>");
+        for (var e : options.entrySet()) sb.append("<option value=\"").append(esc(e.getKey())).append("\"").append(e.getKey().equals(chosen) ? " selected" : "").append(">").append(esc(e.getValue())).append("</option>");
+        return sb.append("</select></label>").toString();
+    }
+
+    public static String auditPage(Ctx c, List<Map<String, Object>> rows, String event, String user, String outcome, String text, List<String> users, Set<String> live, String query) {
+        StringBuilder sb = new StringBuilder("<header class=\"page-head\"><div><h1>" + esc(c.t("Activity log")) + "</h1><p class=\"muted\">"
+                + esc(c.t("Who did what, on which capture, user or setting, from which address and when, and whether it was done or refused. Each line is kept encrypted.")) + "</p></div></header>");
+        Map<String, String> userOptions = new LinkedHashMap<>(), events = new LinkedHashMap<>(), outcomes = new LinkedHashMap<>();
+        for (String u : users) userOptions.put(u, u);
+        AUDIT_LABELS.forEach((k, v) -> events.put(k, c.t(v)));
+        for (String k : new String[] {"ok", "denied", "failed"}) outcomes.put(k, c.t(OUTCOME_LABELS.get(k)));
+        sb.append("<section class=\"panel\"><form method=\"get\" action=\"").append(c.path()).append("/audit\" class=\"inline audit-filter\">")
+          .append(select(c, "user", "User", userOptions, user)).append(select(c, "event", "Event", events, event)).append(select(c, "outcome", "Result", outcomes, outcome))
+          .append("<label>").append(esc(c.t("Search"))).append(" <input type=\"search\" name=\"q\" value=\"").append(esc(text == null ? "" : text)).append("\" placeholder=\"").append(esc(c.t("File, address, detail"))).append("\"></label>")
+          .append("<button>").append(esc(c.t("Filter"))).append("</button><a class=\"button\" href=\"").append(c.path()).append("/audit.csv").append(query == null ? "" : "?" + esc(query)).append("\">")
+          .append(esc(c.t("Download CSV"))).append("</a></form></section>");
         if (rows.isEmpty()) return sb.append("<p class=\"empty\">").append(esc(c.t("No events yet."))).append("</p>").toString();
-        sb.append("<section class=\"panel flush\"><div class=\"table-wrap\"><table><thead><tr><th>").append(esc(c.t("Time"))).append("</th><th>").append(esc(c.t("Event"))).append("</th><th>").append(esc(c.t("Address"))).append("</th><th>").append(esc(c.t("Details"))).append("</th></tr></thead><tbody>");
-        for (Map<String, Object> r : rows) sb.append("<tr><td>").append(Fmt.when(Analysis.dn(r.get("time")))).append("</td><td>").append(esc(r.get("event"))).append("</td><td>").append(esc(r.get("client"))).append("</td><td>").append(esc(r.get("detail"))).append("</td></tr>");
+        sb.append("<section class=\"panel flush\"><div class=\"table-wrap\"><table class=\"audit\"><thead><tr>");
+        for (String h : new String[] {"Time", "User", "Event", "Target", "Result", "Address", "Details"}) sb.append("<th>").append(esc(c.t(h))).append("</th>");
+        sb.append("</tr></thead><tbody>");
+        for (Map<String, Object> r : rows) {
+            String u = String.valueOf(r.getOrDefault("user", "")), role = String.valueOf(r.getOrDefault("role", "")), group = String.valueOf(r.getOrDefault("group", ""));
+            String ev = String.valueOf(r.get("event")), out = String.valueOf(r.getOrDefault("outcome", "ok"));
+            String target = String.valueOf(r.getOrDefault("target", "")), name = String.valueOf(r.getOrDefault("name", "")), shown = name.isEmpty() ? target : name;
+            String method = String.valueOf(r.getOrDefault("method", "")), detail = String.valueOf(r.getOrDefault("detail", ""));
+            sb.append("<tr><td class=\"nowrap\">").append(Fmt.when(Analysis.dn(r.get("time")))).append("</td><td>");
+            sb.append(u.isEmpty() ? "<span class=\"muted\">" + esc(c.t("System")) + "</span>" : "<b>" + esc(u) + "</b>");
+            if (!role.isEmpty()) {
+                Users.Role rr = Users.Role.of(role);
+                sb.append("<br><small class=\"muted\">").append(esc(rr == null ? role : c.t(roleLabel(rr)))).append(group.isEmpty() ? "" : " · " + esc(group))
+                  .append("token".equals(r.get("via")) ? " · " + esc(c.t("API token")) : "").append("</small>");
+            }
+            sb.append("</td><td title=\"").append(esc(ev)).append("\">").append(esc(c.t(AUDIT_LABELS.getOrDefault(ev, ev)))).append("</td><td>");
+            if (!target.isEmpty() && live.contains(target)) sb.append("<a href=\"").append(c.path()).append("/a/").append(esc(target)).append("\">").append(esc(shown)).append("</a>");
+            else sb.append(esc(shown));
+            if (!target.isEmpty() && !name.isEmpty() && !target.equals(name)) sb.append("<br><small class=\"muted\">").append(esc(target)).append("</small>");
+            sb.append("</td><td><span class=\"status ").append(out.equals("ok") ? "done" : "refused").append("\">").append(esc(c.t(OUTCOME_LABELS.getOrDefault(out, out)))).append("</span></td>");
+            sb.append("<td title=\"").append(esc(r.getOrDefault("agent", ""))).append("\">").append(esc(r.getOrDefault("client", "")));
+            if (!method.isEmpty()) sb.append("<br><small class=\"muted\">").append(esc(method)).append(" ").append(esc(r.getOrDefault("path", ""))).append("</small>");
+            sb.append("</td><td>").append(esc(detail.isEmpty() ? "" : c.t(detail))).append("</td></tr>");
+        }
         return sb.append("</tbody></table></div></section>").toString();
     }
 

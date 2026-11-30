@@ -45,6 +45,12 @@ public class AuthFilter implements Filter {
 
     @Override
     public void doFilter(ServletRequest rq, ServletResponse rs, FilterChain chain) throws IOException, ServletException {
+        // every line of the activity log written while this request runs names its address, browser, method and path
+        Records.context(Records.contextOf((HttpServletRequest) rq));
+        try { filter(rq, rs, chain); } finally { Records.context(null); }
+    }
+
+    private void filter(ServletRequest rq, ServletResponse rs, FilterChain chain) throws IOException, ServletException {
         HttpServletRequest req = (HttpServletRequest) rq;
         HttpServletResponse res = (HttpServletResponse) rs;
         safetyHeaders(req, res);
@@ -73,7 +79,7 @@ public class AuthFilter implements Filter {
             if (up.length == 2 && !isSetupName(up[0]) && Vault.isSetUp() && !Vault.isUnlocked()) { locked(res); return; }
             who = up.length == 2 ? verify(up[0], up[1]) : null;
             if (who == null) {
-                Records.audit("login_failed", req.getRemoteAddr(), up.length == 2 ? up[0] : "");
+                Records.auditAs(up.length == 2 ? up[0] : "", "login_failed", "API", "failed");
                 res.setHeader("WWW-Authenticate", "Basic realm=\"pcap-analyzer\", charset=\"UTF-8\"");
                 res.sendError(401);
                 return;
@@ -98,7 +104,12 @@ public class AuthFilter implements Filter {
             return;
         }
         Users.Role needed = needed(req.getMethod(), path, req.getPathInfo());
-        if (!who.role().atLeast(needed)) { res.sendError(403, "Your role cannot do this."); return; }
+        if (!who.role().atLeast(needed)) {
+            Users.set(who);
+            try { Records.audit("denied", "Your role cannot do this.", null, null, "denied"); } finally { Users.set(null); }
+            res.sendError(403, "Your role cannot do this.");
+            return;
+        }
         run(req, res, chain, who);
     }
 
@@ -150,7 +161,7 @@ public class AuthFilter implements Filter {
         }
         Users.Current who = verify(name, password);
         if (who == null) {
-            Records.audit("login_failed", req.getRemoteAddr(), name);
+            Records.auditAs(name, "login_failed", Users.isLdap(name) ? "LDAP" : "", "failed");
             try { Thread.sleep(400); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
             page(res, 401, Pages.loginPage(c, next, c.t("The user name or password is not correct.")));
             return;
@@ -160,7 +171,7 @@ public class AuthFilter implements Filter {
         s.setAttribute("user", who.name());
         s.setAttribute("generation", Users.generation(who.name()));
         Users.set(who);
-        try { Records.audit("login", req.getRemoteAddr(), ""); } finally { Users.set(null); }
+        try { Records.audit("login", Users.isLdap(who.name()) ? "LDAP" : "", null, null); } finally { Users.set(null); }
         res.sendRedirect(req.getContextPath() + next);
     }
 
@@ -171,7 +182,7 @@ public class AuthFilter implements Filter {
         if (s != null) s.invalidate();
         if (who != null) {
             Users.set(who);
-            try { Records.audit("logout", req.getRemoteAddr(), ""); } finally { Users.set(null); }
+            try { Records.audit("logout", "", null, null); } finally { Users.set(null); }
         }
         res.sendRedirect(req.getContextPath() + "/login");
     }
@@ -201,7 +212,7 @@ public class AuthFilter implements Filter {
     /** The least role a request needs. Reading is open to every user; changing captures needs an analyst; settings, users, tokens and the audit log need an admin. */
     static Users.Role needed(String method, String path, String info) {
         String i = info == null ? "" : info;
-        if (path.equals("/preferences") || path.equals("/audit") || path.equals("/tokens") || path.equals("/users") || path.equals("/security") || path.equals("/ai")) return Users.Role.ADMIN;
+        if (path.equals("/preferences") || path.equals("/audit") || path.equals("/audit.csv") || path.equals("/tokens") || path.equals("/users") || path.equals("/security") || path.equals("/ai")) return Users.Role.ADMIN;
         boolean write = !method.equals("GET") && !method.equals("HEAD");
         if (!write) return Users.Role.VIEWER;
         if (path.equals("/language") || path.equals("/password")) return Users.Role.VIEWER;

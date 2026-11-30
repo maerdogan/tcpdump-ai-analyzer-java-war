@@ -58,6 +58,7 @@ kubectl apply -f k8s/pcap-analyzer.yaml     # after setting the image in the fil
 | `PCAP_ANALYZER_ADMIN_PASSWORD` | Not needed. Without it the first sign-in is `admin` / `admin` and a new password must be chosen at once. If set, it is saved as a hash in `password.json` at the first start and ignored from then on, so remove it from the settings afterwards. |
 | `PCAP_ANALYZER_TSHARK` | Path of tshark, when not the bundled one. Not needed on Linux x86_64. |
 | `PCAP_ANALYZER_TTL_DAYS` | An analysis nobody opened for this many days is deleted, checked every hour. Default 7. |
+| `PCAP_ANALYZER_AUDIT_STDOUT` | `1` prints each activity log line as JSON on standard output as well (catalina.out, or the container log), for a log collector or SIEM. |
 | `PCAP_ANALYZER_KEEP_CAPTURE` | `0` deletes the capture after the analysis. Packets, graphs, followed streams, services and objects then are not available. |
 | `PCAP_ANALYZER_TIMEOUT_S` | Time limit of one tshark run. Default 900. |
 | `PCAP_ANALYZER_GEOIP_DIR` | Folder with MaxMind GeoLite2 Country and ASN files. |

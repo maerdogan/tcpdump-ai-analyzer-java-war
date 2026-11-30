@@ -300,7 +300,7 @@ final class Vault {
             if (ALERTS.size() > 200) ALERTS.remove(0);
         }
         LOG.warning("File integrity: " + name + ": " + reason);
-        Records.audit("file_tampered", "server", name + ": " + reason);
+        Records.audit("file_tampered", reason, name, null, "failed");
     }
 
     /** Forgets the keys in memory, as a restart does. */

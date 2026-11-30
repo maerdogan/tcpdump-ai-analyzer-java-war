@@ -26,7 +26,7 @@ public final class Runner {
         Vault.writeText(dir.resolve("meta.json"), Json.write(meta));
         removeOwn(dir, keylog); // keys are removed after the analysis, but only the copies kept in the analysis folder
         if (!Settings.keepCapture()) Files.deleteIfExists(cap);
-        Records.audit(client.isEmpty() ? "upload" : "upload", client, id + " " + name);
+        Records.audit("analyzed", "cli".equals(client) ? "command line" : "", id, name);
     }
 
     /** Deletes a file only when it lives inside the analysis folder, so a file the user named on the command line is never touched. */
