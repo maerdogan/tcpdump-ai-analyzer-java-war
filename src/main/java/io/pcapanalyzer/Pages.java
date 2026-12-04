@@ -51,7 +51,10 @@ public final class Pages {
             Map.entry("preferences", "<path d=\"M4 7h10M18 7h2M4 17h4M12 17h8\"/><circle cx=\"16\" cy=\"7\" r=\"2\"/><circle cx=\"10\" cy=\"17\" r=\"2\"/>"),
             Map.entry("ai", "<path d=\"M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z\"/><path d=\"M18 16l.8 2.2L21 19l-2.2.8L18 22l-.8-2.2L15 19l2.2-.8z\"/>"),
             Map.entry("stats", "<path d=\"M4 20h16M7 16v-5M12 16V6M17 16v-8\"/>"),
-            Map.entry("menu", "<path d=\"M4 7h16M4 12h16M4 17h16\"/>"));
+            Map.entry("menu", "<path d=\"M4 7h16M4 12h16M4 17h16\"/>"),
+            Map.entry("pulse", "<path d=\"M3 12h4l3-8 4 16 3-8h4\"/>"),
+            Map.entry("user", "<circle cx=\"12\" cy=\"8\" r=\"3.5\"/><path d=\"M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5\"/>"),
+            Map.entry("logout", "<path d=\"M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M10 16l-4-4 4-4M6 12h10\"/>"));
 
     /** The hidden form token every POST form carries. */
     static String csrf(Ctx c) { return "<input type=\"hidden\" name=\"csrf_token\" value=\"" + c.csrf() + "\">"; }
@@ -84,51 +87,49 @@ public final class Pages {
         sb.append("<script src=\"").append(p).append("/static/app.js?v=").append(ASSETS).append("\" defer></script>\n</head>\n");
         sb.append("<body class=\"app\" data-words='").append(esc(words.toString()).replace("&quot;", "\"").replace("&#39;", "&apos;")).append("'>\n");
         sb.append("<a class=\"skip\" href=\"#main\">").append(esc(c.t("Skip to content"))).append("</a>\n");
-        sb.append("<aside class=\"side\" id=\"side\">\n<a class=\"side-brand\" href=\"").append(p).append("/\" aria-label=\"pcap-analyzer\"><img src=\"").append(p)
-          .append("/static/brand/logo-on-dark.png\" alt=\"\" width=\"196\" height=\"45\"></a>\n<div class=\"side-scroll\">\n");
-        sb.append("<nav class=\"side-group\" aria-label=\"").append(esc(c.t("Main"))).append("\"><p class=\"side-label\" aria-hidden=\"true\">").append(esc(c.t("Main"))).append("</p>\n");
+        // the Heap Analyzer's header: logo tile, a tag, the menu as pills, Settings and the user as drop-down menus
+        sb.append("<header class=\"top\"><div class=\"bar\">\n<a class=\"brand\" href=\"").append(p).append("/\"><span class=\"logo\">").append(icon("pulse"))
+          .append("</span><span class=\"name\">TCPDump Analyzer</span></a><span class=\"htag\">").append(esc(c.t("HTTP · NETWORK"))).append("</span>\n");
+        sb.append("<nav class=\"mainnav\" aria-label=\"").append(esc(c.t("Main"))).append("\">\n");
         boolean admin = Users.can(Users.Role.ADMIN);
         String[][] mainNav = {{"captures", "/", "Captures"}, {"compare", "/compare", "Compare"}, {"trend", "/trend", "Trend"}, {"guide", "/capture-guide", "Capture guide"}};
         for (String[] n : mainNav)
             sb.append("<a href=\"").append(p).append(n[1]).append("\"").append(section.equals(n[0]) ? " aria-current=\"page\"" : "").append(">").append(icon(n[0])).append("<span>").append(esc(c.t(n[2]))).append("</span></a>");
         String[][] settingsNav = admin
-            ? new String[][] {{"preferences", "/preferences", "Preferences"}, {"users", "/users", "Users"}, {"security", "/security", "Encryption"}, {"ai", "/ai", "AI"}, {"password", "/password", "Password"}, {"audit", "/audit", "Activity log"}}
+            ? new String[][] {{"preferences", "/preferences", "Preferences"}, {"users", "/users", "Users"}, {"security", "/security", "Encryption"}, {"ai", "/ai", "AI"}, {"audit", "/audit", "Activity log"}, {"password", "/password", "Password"}}
             : new String[][] {{"password", "/password", "Password"}};
         boolean inSettings = false;
         for (String[] n : settingsNav) inSettings |= section.equals(n[0]);
-        sb.append("<details class=\"side-sub\"").append(inSettings ? " open" : "").append("><summary>").append(icon("preferences")).append("<span>").append(esc(c.t("Settings"))).append("</span></summary>");
+        sb.append("<details class=\"drop-menu\" data-drop><summary").append(inSettings ? " aria-current=\"page\"" : "").append(">").append(icon("preferences")).append("<span>").append(esc(c.t("Settings"))).append("</span></summary><div class=\"drop-body\">");
         for (String[] n : settingsNav)
-            sb.append("<a href=\"").append(p).append(n[1]).append("\"").append(section.equals(n[0]) ? " aria-current=\"page\"" : "").append("><span>").append(esc(c.t(n[2]))).append("</span></a>");
-        sb.append("</details>");
-        sb.append("</nav>\n");
-        sb.append(captureNav);
-        if (!recent.isEmpty()) {
-            sb.append("<nav class=\"ticker\" aria-label=\"").append(esc(c.t("Recent captures"))).append("\"><p class=\"side-label ticker-name\" aria-hidden=\"true\">")
-              .append(esc(c.t("Recent captures"))).append("</p><ol>");
-            for (Map<String, Object> r : recent) {
-                sb.append("<li><a href=\"").append(p).append("/a/").append(r.get("id")).append("\" title=\"").append(esc(r.get("filename"))).append("\"")
-                  .append(r.get("id").equals(currentId) ? " aria-current=\"true\"" : "").append("><b>").append(esc(r.get("filename"))).append("</b><span><time>")
-                  .append(Fmt.clock(Analysis.d(r.get("created")))).append("</time> · ").append(esc(c.t("{n} requests", "n", r.get("transactions")))).append("</span></a></li>");
-            }
-            sb.append("</ol></nav>\n");
-        }
-        sb.append("</div>\n<p class=\"side-foot\">").append(esc(c.t("Version {n}", "n", VERSION))).append("</p>\n</aside>\n<div class=\"scrim\" data-nav-close hidden></div>\n<div class=\"shell\">\n");
-        sb.append("<header class=\"top\"><button type=\"button\" class=\"icon-button nav-toggle\" aria-controls=\"side\" aria-expanded=\"false\" data-nav-toggle>")
-          .append(icon("menu")).append("<span class=\"sr\">").append(esc(c.t("Menu"))).append("</span></button>\n<div class=\"top-end\">\n");
+            sb.append("<a href=\"").append(p).append(n[1]).append("\"").append(section.equals(n[0]) ? " aria-current=\"page\"" : "").append(">").append(esc(c.t(n[2]))).append("</a>");
+        sb.append("</div></details>\n</nav>\n");
         Users.Current me = Users.current();
-        if (me != null && !me.name().equals("api-token"))
-            sb.append("<div class=\"who\">").append(icon("users")).append("<span><b>").append(esc(me.name())).append("</b> <small>").append(esc(c.t(roleLabel(me.role()))))
-              .append(me.group() != null && !me.group().isEmpty() ? " · " + esc(me.group()) : "").append("</small></span><form method=\"post\" action=\"").append(p).append("/logout\">")
-              .append(csrf(c)).append("<button class=\"ghost\">").append(esc(c.t("Sign out"))).append("</button></form></div>\n");
-        sb.append("<form method=\"post\" action=\"").append(p).append("/language\" class=\"language\"><input type=\"hidden\" name=\"back\" value=\"").append(esc(c.uri()))
-          .append("\">").append(csrf(c)).append("<label><span>").append(esc(c.t("Language"))).append("</span><select name=\"language\" data-submit>");
-        for (String code : Knowledge.LANGUAGES)
-            sb.append("<option value=\"").append(code).append("\"").append(code.equals(c.lang()) ? " selected" : "").append(">").append(Knowledge.LANGUAGE_NAMES.get(code)).append("</option>");
-        sb.append("</select></label><noscript><button>").append(esc(c.t("Save"))).append("</button></noscript></form>\n</div></header>\n");
+        if (me != null && !me.name().equals("api-token")) {
+            sb.append("<details class=\"drop-menu user-menu\" data-drop><summary>").append(icon("user")).append("<span>").append(esc(me.name())).append("</span></summary><div class=\"drop-body\">")
+              .append("<p class=\"drop-who\"><b>").append(esc(me.name())).append("</b><small>").append(esc(c.t(roleLabel(me.role()))))
+              .append(me.group() != null && !me.group().isEmpty() ? " · " + esc(me.group()) : "").append("</small></p>");
+            sb.append("<form method=\"post\" action=\"").append(p).append("/language\" class=\"language\"><input type=\"hidden\" name=\"back\" value=\"").append(esc(c.uri()))
+              .append("\">").append(csrf(c)).append("<label><span>").append(esc(c.t("Language"))).append("</span><select name=\"language\" data-submit>");
+            for (String code : Knowledge.LANGUAGES)
+                sb.append("<option value=\"").append(code).append("\"").append(code.equals(c.lang()) ? " selected" : "").append(">").append(Knowledge.LANGUAGE_NAMES.get(code)).append("</option>");
+            sb.append("</select></label><noscript><button>").append(esc(c.t("Save"))).append("</button></noscript></form>");
+            sb.append("<form method=\"post\" action=\"").append(p).append("/logout\">").append(csrf(c)).append("<button class=\"ghost\">").append(icon("logout")).append("<span>")
+              .append(esc(c.t("Sign out"))).append("</span></button></form><p class=\"drop-foot\">").append(esc(c.t("Version {n}", "n", VERSION))).append("</p></div></details>\n");
+        }
+        sb.append("</div>\n");
+        if (!captureNav.isBlank()) {
+            sb.append("<div class=\"subbar\"><div class=\"bar\">").append(captureNav);
+            if (currentId != null)
+                sb.append("<form class=\"search\" method=\"get\" action=\"").append(p).append("/a/").append(esc(currentId)).append("/inspect\" role=\"search\">").append(icon("inspect"))
+                  .append("<input type=\"search\" name=\"url\" aria-label=\"").append(esc(c.t("Search URLs in this capture"))).append("\" placeholder=\"").append(esc(c.t("Search URLs in this capture"))).append("\"></form>");
+            sb.append("</div></div>\n");
+        }
+        sb.append("</header>\n");
         String notice = "";
         if (Users.can(Users.Role.ADMIN) && !Vault.alerts().isEmpty() && !section.equals("security"))
             notice = "<p class=\"warn\" role=\"alert\"><b>" + esc(c.t("{n} files were changed by hand in the data folder.", "n", Vault.alerts().size())) + "</b> <a href=\"" + p + "/security\">" + esc(c.t("See which")) + "</a></p>";
-        sb.append("<main class=\"page\" id=\"main\">").append(notice).append(main).append("</main>\n</div>\n</body>\n</html>\n");
+        sb.append("<main class=\"page\" id=\"main\">").append(notice).append(main).append("</main>\n</body>\n</html>\n");
         return sb.toString();
     }
 
@@ -141,8 +142,7 @@ public final class Pages {
     public static String capnav(Ctx c, String id, String current, long issueCount) {
         String[][] tabs = {{"overview", "", "Overview"}, {"issues", "?tab=issues", "Issues"}, {"urls", "?tab=urls", "URLs"}, {"connections", "?tab=connections", "Connections"},
                 {"hosts", "?tab=hosts", "Hosts"}, {"backends", "?tab=backends", "Servers"}, {"tls", "?tab=tls", "TLS"}, {"stats", "?tab=stats", "Statistics"}, {"ai", "?tab=ai", "AI analysis"}, {"inspect", "/inspect", "Inspect traffic"}};
-        StringBuilder sb = new StringBuilder("<nav class=\"side-group views\" aria-label=\"" + esc(c.t("Capture views")) + "\"><p class=\"side-label\" aria-hidden=\"true\">"
-                + esc(c.t("Capture views")) + "</p>\n");
+        StringBuilder sb = new StringBuilder("<nav class=\"tabs views\" aria-label=\"" + esc(c.t("Capture views")) + "\">\n");
         for (String[] t : tabs)
             sb.append("<a href=\"").append(c.path()).append("/a/").append(id).append(t[1]).append("\"").append(t[0].equals(current) ? " aria-current=\"page\"" : "").append(">")
               .append(icon(t[0])).append("<span>").append(esc(t[2].equals("URLs") || t[2].equals("TLS") ? t[2] : c.t(t[2]))).append("</span>")

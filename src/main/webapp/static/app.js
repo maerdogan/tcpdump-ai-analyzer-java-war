@@ -282,6 +282,13 @@
       form.requestSubmit();
     }));
   }
+  // Header menus: one open at a time; a click elsewhere or Escape closes them.
+  function setupDropMenus() {
+    const menus = [...document.querySelectorAll("[data-drop]")];
+    menus.forEach((m) => m.addEventListener("toggle", () => { if (m.open) menus.forEach((o) => { if (o !== m) o.open = false; }); }));
+    document.addEventListener("click", (e) => menus.forEach((m) => { if (m.open && !m.contains(e.target)) m.open = false; }));
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") menus.forEach((m) => { if (m.open) { m.open = false; m.querySelector("summary").focus(); } }); });
+  }
   // On narrow screens the side menu slides in over the page.
   function setupSideMenu() {
     const toggle = document.querySelector("[data-nav-toggle]"), scrim = document.querySelector("[data-nav-close]");
@@ -299,6 +306,7 @@
     setup(document);
     document.body.addEventListener("htmx:afterSettle", (e) => setup(e.target));
     setupSideMenu();
+    setupDropMenus();
   });
 })();
 

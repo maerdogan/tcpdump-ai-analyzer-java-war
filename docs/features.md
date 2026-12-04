@@ -177,7 +177,7 @@ Everything in the data folder is encrypted: captures, analyses, cached statistic
 ## Interface
 
 - Turkish, English, German and Spanish. Turkish is the default; each user picks another, and reports and exported column titles follow.
-- A dark side menu with the sections, the views of the open capture and the recent captures; the URL search, language and sign-out in the top bar. On narrow screens the menu opens with a button.
+- The Heap Analyzer's look: a light top bar with the menu, Settings and the signed-in user (language, sign-out, version) as drop-down menus, and the views of the open capture as tabs with the URL search below it. On narrow screens the menu takes a row of its own.
 - Soft backgrounds, at least 4.5:1 text contrast, sortable tables with clear column titles, and explanations that use the full width of their box.
 
 ## Running and operating
