@@ -78,7 +78,7 @@ public final class Pages {
         sb.append("<!doctype html>\n<html lang=\"").append(c.lang()).append("\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n");
         sb.append("<title>").append(esc(title)).append("</title>\n");
         String p = c.path();
-        sb.append("<link rel=\"icon\" href=\"").append(p).append("/static/brand/favicon.png\" type=\"image/png\">\n");
+        sb.append("<link rel=\"icon\" href=\"").append(p).append("/static/brand/logo.svg?v=").append(ASSETS).append("\" type=\"image/svg+xml\">\n");
         sb.append("<link rel=\"stylesheet\" href=\"").append(p).append("/static/vendor/ag-grid.min.css\">\n");
         sb.append("<link rel=\"stylesheet\" href=\"").append(p).append("/static/vendor/ag-theme-quartz.min.css\">\n");
         sb.append("<link rel=\"stylesheet\" href=\"").append(p).append("/static/app.css?v=").append(ASSETS).append("\">\n");
@@ -88,8 +88,8 @@ public final class Pages {
         sb.append("<body class=\"app\" data-words='").append(esc(words.toString()).replace("&quot;", "\"").replace("&#39;", "&apos;")).append("'>\n");
         sb.append("<a class=\"skip\" href=\"#main\">").append(esc(c.t("Skip to content"))).append("</a>\n");
         // the Heap Analyzer's header: logo tile, a tag, the menu as pills, Settings and the user as drop-down menus
-        sb.append("<header class=\"top\"><div class=\"bar\">\n<a class=\"brand\" href=\"").append(p).append("/\"><span class=\"logo\">").append(icon("pulse"))
-          .append("</span><span class=\"name\">TCPDump Analyzer</span></a><span class=\"htag\">").append(esc(c.t("HTTP · NETWORK"))).append("</span>\n");
+        sb.append("<header class=\"top\"><div class=\"bar\">\n<a class=\"brand\" href=\"").append(p).append("/\"><img class=\"logo\" src=\"").append(p).append("/static/brand/logo.svg?v=").append(ASSETS)
+          .append("\" alt=\"\" width=\"44\" height=\"44\"><span class=\"name\"><span class=\"n1\">TCPDump</span><span class=\"n2\">Analyzer</span></span></a><span class=\"htag\">").append(esc(c.t("HTTP · NETWORK"))).append("</span>\n");
         sb.append("<nav class=\"mainnav\" aria-label=\"").append(esc(c.t("Main"))).append("\">\n");
         boolean admin = Users.can(Users.Role.ADMIN);
         String[][] mainNav = {{"captures", "/", "Captures"}, {"compare", "/compare", "Compare"}, {"trend", "/trend", "Trend"}, {"guide", "/capture-guide", "Capture guide"}};
@@ -1748,9 +1748,9 @@ public final class Pages {
     public static String loginPage(Ctx c, String next, String error) {
         String p = c.path();
         StringBuilder sb = new StringBuilder("<!doctype html>\n<html lang=\"").append(c.lang()).append("\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>")
-            .append(esc(c.t("Sign in"))).append(" · pcap-analyzer</title>\n<link rel=\"icon\" href=\"").append(p).append("/static/brand/favicon.png\" type=\"image/png\">\n<link rel=\"stylesheet\" href=\"")
-            .append(p).append("/static/app.css?v=").append(ASSETS).append("\">\n</head>\n<body class=\"login-page\">\n<main class=\"login\">\n<img class=\"login-logo\" src=\"").append(p)
-            .append("/static/brand/logo.png\" alt=\"pcap-analyzer\" width=\"260\" height=\"60\">\n<h1>").append(esc(c.t("Sign in"))).append("</h1>\n");
+            .append(esc(c.t("Sign in"))).append(" · pcap-analyzer</title>\n<link rel=\"icon\" href=\"").append(p).append("/static/brand/logo.svg?v=").append(ASSETS).append("\" type=\"image/svg+xml\">\n<link rel=\"stylesheet\" href=\"")
+            .append(p).append("/static/app.css?v=").append(ASSETS).append("\">\n</head>\n<body class=\"login-page\">\n<main class=\"login\">\n<div class=\"login-mark\"><span class=\"brand big\"><img class=\"logo\" src=\"").append(p)
+            .append("/static/brand/logo.svg?v=").append(ASSETS).append("\" alt=\"\" width=\"56\" height=\"56\"><span class=\"name\"><span class=\"n1\">TCPDump</span><span class=\"n2\">Analyzer</span></span></span></div>\n<h1>").append(esc(c.t("Sign in"))).append("</h1>\n");
         if (error != null) sb.append("<p class=\"error\" role=\"alert\">").append(esc(error)).append("</p>\n");
         sb.append("<form method=\"post\" action=\"").append(p).append("/login\">").append(csrf(c)).append("<input type=\"hidden\" name=\"next\" value=\"").append(esc(next)).append("\">")
           .append("<label>").append(esc(c.t("User name"))).append(" <input name=\"user\" required autocomplete=\"username\" autocapitalize=\"none\" spellcheck=\"false\" autofocus></label>")

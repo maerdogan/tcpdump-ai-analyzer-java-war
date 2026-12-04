@@ -36,8 +36,14 @@ p { margin: .4rem 0; }
 .bar { max-width: 1400px; margin: 0 auto; padding: 10px var(--pad-x); display: flex; align-items: center; gap: 14px; min-height: 64px; }
 .brand { display: inline-flex; align-items: center; gap: 10px; font-weight: 700; font-size: 1.05rem; letter-spacing: -.01em; color: var(--ink); white-space: nowrap; }
 .brand:hover { text-decoration: none; }
-.logo { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 11px; color: var(--brand); flex: none;
-  background: linear-gradient(135deg, color-mix(in srgb, var(--brand) 16%, var(--surface)), color-mix(in srgb, var(--brand) 6%, var(--surface))); border: 1px solid color-mix(in srgb, var(--brand) 22%, var(--surface)); }
+.logo { display: block; width: 44px; height: 44px; flex: none; transition: transform .2s; filter: drop-shadow(0 3px 6px rgba(8, 72, 170, .3)); }
+.brand:hover .logo { transform: rotate(-3deg) scale(1.04); }
+.brand .name { display: flex; flex-direction: column; line-height: 1; font-weight: 800; letter-spacing: -.02em; }
+.brand .n1 { color: #0b1f44; font-size: 1.02rem; }
+.brand .n2 { font-size: 1.02rem; margin-top: 2px; padding-bottom: 2px; color: #3b82f6; background: linear-gradient(90deg, #0d9488, #3b82f6 45%, #7c3aed); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
+.brand.big { gap: 14px; }
+.brand.big .logo { width: 56px; height: 56px; }
+.brand.big .n1, .brand.big .n2 { font-size: 1.45rem; }
 .htag { font-size: .7rem; font-weight: 700; letter-spacing: .08em; color: var(--brand-deep); background: var(--brand-wash); border-radius: 6px; padding: 3px 8px; white-space: nowrap; text-transform: uppercase; }
 .mainnav { display: flex; gap: 4px; margin-left: auto; align-items: center; }
 .mainnav > a, .drop-menu > summary { display: inline-flex; align-items: center; gap: 7px; padding: 8px 14px; border-radius: 12px; color: var(--muted); font-weight: 600; font-size: .95rem; white-space: nowrap; transition: background-color .2s, color .2s; }
@@ -448,7 +454,7 @@ code.secret { font-size: 1rem; letter-spacing: .05em; }
 .login-page { display: grid; place-items: center; min-height: 100vh; margin: 0; padding: 16px;
   background: radial-gradient(1100px 420px at 15% -8%, var(--page2), transparent 70%), radial-gradient(var(--dot) 1px, transparent 1px) 0 0 / 24px 24px, var(--page); }
 .login { width: min(400px, 100%); background: var(--brand-gradient) top / 100% 3px no-repeat, var(--surface); border: 1px solid var(--line); border-radius: 20px; padding: 2rem 2rem 1.6rem; box-shadow: var(--shadow-pop); }
-.login-logo { display: block; width: 260px; max-width: 100%; height: auto; margin-bottom: 1.2rem; }
+.login-mark { margin-bottom: 1.4rem; padding-bottom: 1.2rem; border-bottom: 1px solid var(--line); }
 .login h1 { margin: 0 0 1rem; font-size: 1.3rem; }
 .login form label { display: block; margin-bottom: .8rem; }
 .login form input { width: 100%; }
