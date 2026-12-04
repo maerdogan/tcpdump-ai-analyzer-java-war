@@ -1,5 +1,7 @@
 package io.pcapanalyzer;
 
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.*;
 
 import static io.pcapanalyzer.Fmt.esc;
@@ -1225,22 +1227,40 @@ public final class Pages {
     }
 
     @SuppressWarnings("unchecked")
-    public static String trendPage(Ctx c, String url, List<String> names, List<Object[]> rows) {
+    public static String trendPage(Ctx c, String url, String aid, List<Map<String, Object>> metas, List<String> names, List<Object[]> rows, Map<String, Object> found) {
         StringBuilder sb = new StringBuilder("<header class=\"page-head\"><div><h1>" + esc(c.t("Trend")) + "</h1><p class=\"muted\">" + esc(c.t("Follow one URL across your saved analyses.")) + "</p></div></header>");
         sb.append("<section class=\"panel\"><form method=\"get\" action=\"").append(c.path()).append("/trend\" class=\"inline\"><label>URL <input id=\"url\" name=\"url\" list=\"urls\" value=\"").append(esc(url)).append("\" placeholder=\"/api/orders/{id}\"></label><datalist id=\"urls\">");
         for (String n : names) sb.append("<option>").append(esc(n)).append("</option>");
-        sb.append("</datalist><button class=\"primary\">").append(esc(c.t("Show trend"))).append("</button></form></section>");
+        sb.append("</datalist><label>").append(esc(c.t("Capture"))).append(" <select name=\"aid\"><option value=\"\">").append(esc(c.t("All captures"))).append("</option>");
+        for (Map<String, Object> m : metas) sb.append("<option value=\"").append(esc(m.get("id"))).append("\"").append(aid.equals(m.get("id")) ? " selected" : "").append(">").append(esc(m.get("filename"))).append("</option>");
+        sb.append("</select></label><button class=\"primary\">").append(esc(c.t("Show trend"))).append("</button></form></section>");
+        String u = URLEncoder.encode(url, StandardCharsets.UTF_8);
         if (!rows.isEmpty()) {
             sb.append("<section class=\"panel flush\"><div class=\"table-wrap\"><table><thead><tr><th>").append(esc(c.t("Captured"))).append("</th><th>").append(esc(c.t("File"))).append("</th><th class=\"num\">").append(esc(c.t("Requests")))
-              .append("</th><th class=\"num\">").append(esc(c.t("Failed"))).append("</th><th class=\"num\">").append(esc(c.t("Median"))).append("</th><th class=\"num\">").append(esc(c.t("95th percentile"))).append("</th></tr></thead><tbody>");
+              .append("</th><th class=\"num\">").append(esc(c.t("Failed"))).append("</th><th class=\"num\">").append(esc(c.t("Median"))).append("</th><th class=\"num\">").append(esc(c.t("95th percentile"))).append("</th><th></th></tr></thead><tbody>");
             for (Object[] r : rows) {
                 Map<String, Object> meta = (Map<String, Object>) r[0], g = (Map<String, Object>) r[1];
-                sb.append("<tr><td>").append(Fmt.when(Analysis.dn(meta.get("capture_start") != null ? meta.get("capture_start") : meta.get("created")))).append("</td><td><a href=\"").append(c.path()).append("/a/").append(meta.get("id")).append("\">")
+                String id = String.valueOf(meta.get("id"));
+                sb.append(aid.equals(id) ? "<tr class=\"picked\" aria-current=\"true\">" : "<tr>").append("<td>").append(Fmt.when(Analysis.dn(meta.get("capture_start") != null ? meta.get("capture_start") : meta.get("created")))).append("</td><td><a href=\"").append(c.path()).append("/a/").append(id).append("/inspect?url=").append(u).append("#slowest\">")
                   .append(esc(meta.get("filename"))).append("</a></td><td class=\"num\">").append(g.get("requests")).append("</td><td class=\"num\">").append(g.get("failed")).append("</td><td class=\"num\">").append(Fmt.seconds(Analysis.dn(g.get("p50_total"))))
-                  .append("</td><td class=\"num\">").append(Fmt.seconds(Analysis.dn(g.get("p95_total")))).append("</td></tr>");
+                  .append("</td><td class=\"num\">").append(Fmt.seconds(Analysis.dn(g.get("p95_total")))).append("</td><td><a href=\"").append(c.path()).append("/trend?url=").append(u).append("&amp;aid=").append(id).append("#requests\">").append(esc(c.t("Show requests"))).append("</a></td></tr>");
             }
             sb.append("</tbody></table></div></section>");
-        } else if (!url.isEmpty()) sb.append("<p class=\"empty\">").append(esc(c.t("No saved analysis has this URL."))).append("</p>");
+        } else if (!url.isEmpty() && found == null) sb.append("<p class=\"empty\">").append(esc(c.t("No saved analysis has this URL."))).append("</p>");
+        if (found != null) {
+            Map<String, Object> meta = (Map<String, Object>) found.get("meta");
+            List<Map<String, Object>> list = (List<Map<String, Object>>) found.get("rows");
+            int matched = (Integer) found.get("matched");
+            sb.append("<section class=\"panel flush\" id=\"requests\"><h2 class=\"pad\">").append(esc(c.t("Requests of {url} in {file}", "url", url, "file", meta.get("filename")))).append("</h2>");
+            if (list.isEmpty()) sb.append("<p class=\"empty pad\">").append(esc(c.t("This capture has no request to this URL."))).append("</p>");
+            else {
+                sb.append("<p class=\"hint pad\">").append(esc(c.t("{n} requests match.", "n", matched)));
+                if (matched > list.size()) sb.append(' ').append(esc(c.t("The slowest {n} are listed.", "n", list.size())));
+                sb.append(" <a href=\"").append(c.path()).append("/a/").append(meta.get("id")).append("/inspect?url=").append(u).append("#slowest\">").append(esc(c.t("Open the analysis"))).append("</a></p>");
+                sb.append(waterfall(c.withId(String.valueOf(meta.get("id"))), list));
+            }
+            sb.append("</section>");
+        }
         return sb.toString();
     }
 

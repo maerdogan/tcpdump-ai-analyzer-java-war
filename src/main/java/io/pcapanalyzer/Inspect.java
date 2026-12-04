@@ -129,6 +129,14 @@ public final class Inspect {
         return true;
     }
 
+    /** A URL shape such as /api/item/{id}, or one whole address such as /api/item/87 with its query string left out. A capture that has
+     *  such a URL matches only it; other text matches any address that contains it. */
+    static boolean urlIs(String url, Map<String, Object> x) {
+        String uri = String.valueOf(x.get("uri"));
+        int q = uri.indexOf('?');
+        return url.equals(x.get("url_template")) || url.equals(q < 0 ? uri : uri.substring(0, q));
+    }
+
     /** The result with only the connections and requests the query selects. */
     @SuppressWarnings("unchecked")
     public static Map<String, Object> filtered(Query q, Map<String, Object> result) {
@@ -136,9 +144,10 @@ public final class Inspect {
         List<Map<String, Object>> conns = new ArrayList<>();
         for (Map<String, Object> c : (List<Map<String, Object>>) result.get("connections")) if (connMatches(q, c)) { conns.add(c); keep.add(Analysis.streamOf(c)); }
         List<Map<String, Object>> txns = new ArrayList<>();
+        boolean exact = q.url() != null && ((List<Map<String, Object>>) result.get("transactions")).stream().anyMatch(x -> urlIs(q.url(), x));
         for (Map<String, Object> x : (List<Map<String, Object>>) result.get("transactions")) {
             if (!keep.contains(Analysis.streamOf(x))) continue;
-            if (q.url() != null && !String.valueOf(x.get("uri")).toLowerCase().contains(q.url().toLowerCase())) continue;
+            if (q.url() != null && !(exact ? urlIs(q.url(), x) : String.valueOf(x.get("uri")).toLowerCase().contains(q.url().toLowerCase()))) continue;
             if (q.start() != null && Analysis.d(x.get("req_start")) < q.start()) continue;
             if (q.end() != null && Analysis.d(x.get("req_start")) > q.end()) continue;
             if (q.minSize() != null) {

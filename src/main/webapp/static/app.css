@@ -479,3 +479,5 @@ table.audit td { vertical-align: top; }
 table.audit .nowrap { white-space: nowrap; }
 table.audit .status.done { background: var(--good-tint); color: var(--good); }
 table.audit .status.refused { background: var(--bad-tint); color: var(--bad); }
+tr.picked td { background: color-mix(in srgb, var(--brand) 10%, transparent); }
+tr.picked td:first-child { box-shadow: inset 3px 0 0 var(--brand); }

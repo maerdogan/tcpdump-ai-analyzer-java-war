@@ -502,22 +502,34 @@ public class AppServlet extends HttpServlet {
         html(res, 200, Pages.layout(c, c.t("Preferences"), "preferences", "", Pages.preferencesPage(c, limits, targets.toString(), Records.tokens(), newToken, error), recent(), null));
     }
 
+    static final int TREND_REQUESTS = 200; // requests of one URL listed from one capture
+
+    @SuppressWarnings("unchecked")
     private void trend(HttpServletRequest req, HttpServletResponse res, Pages.Ctx c) throws IOException {
         String url = Optional.ofNullable(Inspect.str(req.getParameterMap(), "url")).orElse("");
+        String aid = Optional.ofNullable(Inspect.str(req.getParameterMap(), "aid")).orElse("");
         TreeSet<String> names = new TreeSet<>();
         List<Object[]> rows = new ArrayList<>();
+        Map<String, Object> found = null;
         List<Map<String, Object>> metas = new ArrayList<>(list(""));
         metas.sort(Comparator.comparingDouble(m -> Analysis.d(m.get("capture_start") != null ? m.get("capture_start") : m.get("created"))));
         for (Map<String, Object> m : metas) {
             Map<String, Object> r = read(dir((String) m.get("id")).resolve("result.json"));
             if (r == null) continue;
-            @SuppressWarnings("unchecked") List<Map<String, Object>> urls = (List<Map<String, Object>>) r.get("urls");
-            for (Map<String, Object> u : urls) {
-                names.add((String) u.get("url"));
-                if (!url.isEmpty() && url.equals(u.get("url"))) rows.add(new Object[] {m, u});
+            for (Map<String, Object> u : (List<Map<String, Object>>) r.get("urls")) names.add((String) u.get("url"));
+            if (url.isEmpty()) continue;
+            List<Map<String, Object>> matched = new ArrayList<>();
+            for (Map<String, Object> x : (List<Map<String, Object>>) r.get("transactions")) if (Inspect.urlIs(url, x)) matched.add(x);
+            if (!matched.isEmpty()) rows.add(new Object[] {m, Analysis.http(matched)});
+            if (aid.equals(m.get("id"))) {
+                Map<Integer, Map<String, Object>> connOf = new HashMap<>();
+                for (Map<String, Object> x : (List<Map<String, Object>>) r.get("connections")) connOf.put(Analysis.streamOf(x), x);
+                found = new LinkedHashMap<>();
+                found.put("meta", m); found.put("matched", matched.size()); found.put("rows", Analysis.slowest(matched, connOf, TREND_REQUESTS));
             }
         }
-        html(res, 200, Pages.layout(c, c.t("Trend"), "trend", "", Pages.trendPage(c, url, names.stream().limit(200).toList(), rows), recent(), null));
+        if (found == null) aid = "";
+        html(res, 200, Pages.layout(c, c.t("Trend"), "trend", "", Pages.trendPage(c, url, aid, metas, names.stream().limit(200).toList(), rows, found), recent(), null));
     }
 
     private void compare(HttpServletRequest req, HttpServletResponse res, Pages.Ctx c) throws IOException {
