@@ -9,15 +9,17 @@ import java.util.Map;
 /** Country and network of an address from MaxMind GeoLite2 files in PCAP_ANALYZER_GEOIP_DIR. Without them nothing is looked up. */
 public final class GeoIp {
     private static Reader country, asn;
-    private static boolean loaded;
+    private static String loaded;  // the folder the readers came from; the setting can change online
 
     private GeoIp() {}
 
     private static synchronized void load() {
-        if (loaded) return;
-        loaded = true;
-        String dir = System.getenv("PCAP_ANALYZER_GEOIP_DIR");
-        if (dir == null || dir.isBlank()) return;
+        String dir = java.util.Objects.requireNonNullElse(Settings.get("PCAP_ANALYZER_GEOIP_DIR"), "");
+        if (dir.equals(loaded)) return;
+        loaded = dir;
+        for (Reader r : new Reader[] {country, asn}) if (r != null) try { r.close(); } catch (Exception ignored) { }
+        country = null; asn = null;
+        if (dir.isEmpty()) return;
         File[] files = new File(dir).listFiles((d, n) -> n.endsWith(".mmdb"));
         if (files == null) return;
         for (File f : files) {

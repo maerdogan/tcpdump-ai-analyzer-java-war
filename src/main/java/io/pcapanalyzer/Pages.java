@@ -98,7 +98,7 @@ public final class Pages {
         for (String[] n : mainNav)
             sb.append("<a href=\"").append(p).append(n[1]).append("\"").append(section.equals(n[0]) ? " aria-current=\"page\"" : "").append(">").append(icon(n[0])).append("<span>").append(esc(c.t(n[2]))).append("</span></a>");
         String[][] settingsNav = admin
-            ? new String[][] {{"preferences", "/preferences", "Preferences"}, {"users", "/users", "Users"}, {"security", "/security", "Encryption"}, {"ai", "/ai", "AI"}, {"audit", "/audit", "Activity log"}, {"password", "/password", "Password"}}
+            ? new String[][] {{"preferences", "/preferences", "Preferences"}, {"users", "/users", "Users"}, {"security", "/security", "Encryption"}, {"ai", "/ai", "AI"}, {"app-settings", "/app-settings", "Application settings"}, {"audit", "/audit", "Activity log"}, {"password", "/password", "Password"}}
             : new String[][] {{"password", "/password", "Password"}};
         boolean inSettings = false;
         for (String[] n : settingsNav) inSettings |= section.equals(n[0]);
@@ -1057,6 +1057,58 @@ public final class Pages {
         return sb.toString();
     }
 
+    /** What each setting does, shown next to it on Settings → Application settings. */
+    static final Map<String, String> SETTING_HELP = Map.ofEntries(
+        Map.entry("PCAP_ANALYZER_TTL_DAYS", "Days an analysis is kept after it was last opened. Checked every hour."),
+        Map.entry("PCAP_ANALYZER_TIMEOUT_S", "Seconds an analysis may take before it is stopped; 0 means no limit. From the next analysis."),
+        Map.entry("PCAP_ANALYZER_KEEP_CAPTURE", "1 keeps the capture after the analysis, so packets, graphs and streams can be read again; 0 deletes it. From the next analysis."),
+        Map.entry("PCAP_ANALYZER_TSHARK", "Full path of tshark. Empty: the copy bundled in the app, else tshark from PATH. From the next analysis."),
+        Map.entry("PCAP_ANALYZER_OPENCODE", "Full path of opencode for AI analysis. Empty: PATH and ~/.local/bin are searched."),
+        Map.entry("PCAP_ANALYZER_GEOIP_DIR", "Folder with MaxMind GeoLite2 .mmdb files for the country and network of addresses. Empty: nothing is looked up."),
+        Map.entry("PCAP_ANALYZER_HEALTH_PATHS", "More health check paths, separated by commas, besides /health, /healthz, /ready, /ping, /status and the like. From the next analysis."),
+        Map.entry("PCAP_ANALYZER_CLIENT_IP_HEADER", "Headers a proxy writes the original client into, tried in this order, separated by commas. From the next analysis."),
+        Map.entry("PCAP_ANALYZER_REQUEST_ID_HEADER", "The header that follows a request through proxies. From the next analysis."),
+        Map.entry("PCAP_ANALYZER_AUDIT_STDOUT", "1 also prints each activity log line as JSON to the server log, for a log collector."),
+        Map.entry("PCAP_ANALYZER_WORKDIR", "Where captures, results and users are kept, encrypted. Set only in the environment: moving the data needs a restart."),
+        Map.entry("PCAP_ANALYZER_ADMIN_USER", "The setup admin. Set only in the environment."));
+
+    /** Settings → Application settings: the settings that can change online, what is in effect now and where it comes from. */
+    public static String appSettingsPage(Ctx c, Map<String, String> effective, Map<String, String> form, String message, String error) {
+        StringBuilder sb = new StringBuilder("<header class=\"page-head\"><div><h1>" + esc(c.t("Application settings")) + "</h1><p class=\"muted\">"
+            + esc(c.t("Changes take effect at once, without a restart. A setting left empty uses the environment variable of the same name, else the default.")) + "</p></div></header>");
+        if (message != null) sb.append("<p class=\"ok\" role=\"status\">").append(esc(message)).append("</p>");
+        if (error != null) sb.append("<p class=\"error\" role=\"alert\">").append(esc(error)).append("</p>");
+        sb.append("<section class=\"panel flush\"><form method=\"post\" action=\"").append(c.path()).append("/app-settings\">").append(csrf(c))
+          .append("<div class=\"table-wrap\"><table class=\"app-settings\"><thead><tr><th>").append(esc(c.t("Setting"))).append("</th><th>").append(esc(c.t("Value"))).append("</th><th>")
+          .append(esc(c.t("What it does"))).append("</th></tr></thead><tbody>");
+        for (String k : Settings.EDITABLE) {
+            String saved = Settings.saved(k);
+            String val = form != null && form.containsKey(k) ? form.get(k) : saved == null ? "" : saved;
+            String id = "s-" + k.toLowerCase(java.util.Locale.ROOT).replace('_', '-');
+            sb.append("<tr><td><label for=\"").append(id).append("\"><code>").append(esc(k)).append("</code></label></td><td>");
+            if (k.equals("PCAP_ANALYZER_KEEP_CAPTURE") || k.equals("PCAP_ANALYZER_AUDIT_STDOUT")) {
+                sb.append("<select id=\"").append(id).append("\" name=\"").append(esc(k)).append("\"><option value=\"\">").append(esc(c.t("Environment or default"))).append("</option>");
+                for (String o : new String[] {"1", "0"}) sb.append("<option value=\"").append(o).append("\"").append(o.equals(val) ? " selected" : "").append(">").append(o).append("</option>");
+                sb.append("</select>");
+            } else
+                sb.append("<input id=\"").append(id).append("\" name=\"").append(esc(k)).append("\" value=\"").append(esc(val)).append("\" placeholder=\"").append(esc(effective.getOrDefault(k, "")))
+                  .append("\" autocomplete=\"off\" spellcheck=\"false\">");
+            sb.append(settingNow(c, k, effective.get(k))).append("</td><td class=\"muted\">").append(esc(c.t(SETTING_HELP.get(k)))).append("</td></tr>");
+        }
+        for (String k : Settings.FIXED)
+            sb.append("<tr class=\"fixed\"><td><code>").append(esc(k)).append("</code></td><td>").append(settingNow(c, k, effective.get(k))).append("</td><td class=\"muted\">").append(esc(c.t(SETTING_HELP.get(k)))).append("</td></tr>");
+        sb.append("</tbody></table></div><div class=\"actions pad\"><button class=\"primary\">").append(esc(c.t("Save settings"))).append("</button><a class=\"button ghost\" href=\"").append(c.path())
+          .append("/app-settings\">").append(esc(c.t("Cancel"))).append("</a></div></form></section>");
+        sb.append("<p class=\"hint\">").append(esc(c.t("The settings are kept in {file}. It can also be edited by hand; the app reads it again within a second.", "file", Settings.file().toString()))).append("</p>");
+        return sb.toString();
+    }
+
+    private static String settingNow(Ctx c, String k, String value) {
+        String from = switch (Settings.FIXED.contains(k) ? (Settings.startup(k) != null ? "env" : "default") : Settings.source(k)) {
+            case "file" -> c.t("saved here"); case "env" -> c.t("environment variable"); default -> c.t("default"); };
+        return "<div class=\"hint\">" + esc(c.t("In effect")) + ": <code>" + esc(value == null || value.isEmpty() ? "—" : value) + "</code> · " + esc(from) + "</div>";
+    }
+
     public static String aiPage(Ctx c, String toolIn, String textIn, String message, String error) {
         Map<String, Object> saved = Ai.load();
         String tool = toolIn != null ? toolIn : String.valueOf(saved.get("tool"));
@@ -1174,7 +1226,7 @@ public final class Pages {
             "api_delete", "Deleted a capture through the API", "thresholds", "Changed the thresholds", "token_created", "Made an API token",
             "token_revoked", "Revoked an API token", "user_added", "Added a user", "user_changed", "Changed a user", "user_password", "Reset a user's password",
             "user_deleted", "Deleted a user", "group_added", "Added a group", "group_changed", "Changed a group", "group_deleted", "Deleted a group",
-            "ldap_settings", "Changed the LDAP settings", "ai_settings", "Changed the AI settings", "vault_set_up", "Set the master key",
+            "ldap_settings", "Changed the LDAP settings", "ai_settings", "Changed the AI settings", "app_settings", "Changed the application settings", "vault_set_up", "Set the master key",
             "master_key_changed", "Changed the master key", "file_tampered", "A file was changed by hand", "audit_export", "Downloaded the activity log"};
         for (int i = 0; i < pairs.length; i += 2) AUDIT_LABELS.put(pairs[i], pairs[i + 1]);
     }

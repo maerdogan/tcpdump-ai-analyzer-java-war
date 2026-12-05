@@ -481,3 +481,10 @@ table.audit .status.done { background: var(--good-tint); color: var(--good); }
 table.audit .status.refused { background: var(--bad-tint); color: var(--bad); }
 tr.picked td { background: color-mix(in srgb, var(--brand) 10%, transparent); }
 tr.picked td:first-child { box-shadow: inset 3px 0 0 var(--brand); }
+table.app-settings td { vertical-align: top; }
+table.app-settings td:first-child code { white-space: nowrap; font-size: .82rem; }
+table.app-settings td:nth-child(2) { min-width: 260px; }
+table.app-settings input, table.app-settings select { width: 100%; }
+table.app-settings .hint { margin: .3rem 0 0; font-size: .8rem; word-break: break-all; }
+table.app-settings td.muted { font-size: .85rem; max-width: 420px; }
+table.app-settings tr.fixed td { background: color-mix(in srgb, var(--surface) 60%, transparent); }

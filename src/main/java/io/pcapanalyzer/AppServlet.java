@@ -27,7 +27,7 @@ import java.util.regex.Pattern;
  * GET  /api/a/{id}/{timeline|statuses|histogram|urls|connections|result}
  * POST /language
  */
-@WebServlet(urlPatterns = {"", "/upload", "/language", "/a/*", "/api/a/*", "/analysis/*", "/api/analysis/*", "/export/*", "/capture-guide", "/preferences", "/audit", "/trend", "/compare", "/tokens", "/tokens/*", "/filters", "/filters/*", "/api/v1/*", "/password", "/users", "/users/*", "/security", "/security/*", "/ai", "/captures/delete", "/audit.csv"})
+@WebServlet(urlPatterns = {"", "/upload", "/language", "/a/*", "/api/a/*", "/analysis/*", "/api/analysis/*", "/export/*", "/capture-guide", "/preferences", "/audit", "/trend", "/compare", "/tokens", "/tokens/*", "/filters", "/filters/*", "/api/v1/*", "/password", "/users", "/users/*", "/security", "/security/*", "/ai", "/app-settings", "/captures/delete", "/audit.csv"})
 @MultipartConfig(maxFileSize = Settings.MAX_UPLOAD, maxRequestSize = Settings.MAX_UPLOAD + (1 << 20), fileSizeThreshold = 1 << 20)
 public class AppServlet extends HttpServlet {
     private static final Pattern ID = Pattern.compile("[0-9a-f]{16}");
@@ -36,7 +36,6 @@ public class AppServlet extends HttpServlet {
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final byte[] SECRET = new byte[32];
     static { RANDOM.nextBytes(SECRET); }
-    private static final int TTL_DAYS = Settings.ttlDays();
     private static final String CSP = AuthFilter.CSP;
 
     // ---- request helpers
@@ -245,7 +244,7 @@ public class AppServlet extends HttpServlet {
             case "" -> {
                 String q = param(req, "q").strip();
                 List<Map<String, Object>> analyses = list(q);
-                String main = Pages.home(c, analyses, q, (int) (Settings.MAX_UPLOAD >> 20), TTL_DAYS, null);
+                String main = Pages.home(c, analyses, q, (int) (Settings.MAX_UPLOAD >> 20), Settings.ttlDays(), null);
                 html(res, 200, Pages.layout(c, c.t("Captures"), "captures", "", main, recent(), null));
             }
             case "/analysis" -> res.sendRedirect(req.getContextPath() + "/a/" + info);
@@ -270,6 +269,7 @@ public class AppServlet extends HttpServlet {
             case "/users" -> users(res, c, null, null);
             case "/security" -> security(res, c, null, null);
             case "/ai" -> ai(res, c, null, null, null, null);
+            case "/app-settings" -> appSettings(res, c, null, null, req.getParameter("saved") != null ? c.t("Settings saved and in effect.") : null);
             case "/audit" -> {
                 Map<String, String[]> q = req.getParameterMap();
                 String event = Inspect.str(q, "event"), user = Inspect.str(q, "user"), outcome = Inspect.str(q, "outcome"), text = Inspect.str(q, "q");
@@ -489,6 +489,28 @@ public class AppServlet extends HttpServlet {
         }
         if (!ok) { res.sendError(404); return; }
         res.sendRedirect(req.getContextPath() + "/users");
+    }
+
+    /** What each setting on the application settings page is now. */
+    static Map<String, String> settingsInEffect() {
+        Map<String, String> m = new LinkedHashMap<>();
+        m.put("PCAP_ANALYZER_TTL_DAYS", String.valueOf(Settings.ttlDays()));
+        m.put("PCAP_ANALYZER_TIMEOUT_S", String.valueOf(Settings.timeoutSeconds()));
+        m.put("PCAP_ANALYZER_KEEP_CAPTURE", Settings.keepCapture() ? "1" : "0");
+        m.put("PCAP_ANALYZER_TSHARK", Settings.tshark());
+        m.put("PCAP_ANALYZER_OPENCODE", Objects.requireNonNullElse(Ai.binary(), ""));
+        m.put("PCAP_ANALYZER_GEOIP_DIR", Objects.requireNonNullElse(Settings.get("PCAP_ANALYZER_GEOIP_DIR"), ""));
+        m.put("PCAP_ANALYZER_HEALTH_PATHS", Objects.requireNonNullElse(Settings.get("PCAP_ANALYZER_HEALTH_PATHS"), ""));
+        m.put("PCAP_ANALYZER_CLIENT_IP_HEADER", String.join(",", Builder.clientIpHeaders()));
+        m.put("PCAP_ANALYZER_REQUEST_ID_HEADER", Builder.requestIdHeader());
+        m.put("PCAP_ANALYZER_AUDIT_STDOUT", "1".equals(Settings.get("PCAP_ANALYZER_AUDIT_STDOUT")) ? "1" : "0");
+        m.put("PCAP_ANALYZER_WORKDIR", Settings.workdir().toString());
+        m.put("PCAP_ANALYZER_ADMIN_USER", Settings.adminUser());
+        return m;
+    }
+
+    private void appSettings(HttpServletResponse res, Pages.Ctx c, Map<String, String> form, String error, String message) throws IOException {
+        html(res, error == null ? 200 : 422, Pages.layout(c, c.t("Application settings"), "app-settings", "", Pages.appSettingsPage(c, settingsInEffect(), form, message, error), recent(), null));
     }
 
     private void ai(HttpServletResponse res, Pages.Ctx c, String message, String error, String text, String tool) throws IOException {
@@ -886,6 +908,22 @@ public class AppServlet extends HttpServlet {
             }
             case "/users" -> usersPost(req, res, info);
             case "/security" -> securityPost(req, res, info);
+            case "/app-settings" -> {
+                Pages.Ctx c = ctx(req);
+                Map<String, String> form = new LinkedHashMap<>();
+                for (String k : Settings.EDITABLE) if (req.getParameter(k) != null) form.put(k, req.getParameter(k));
+                try {
+                    List<String> changed = Settings.save(form);
+                    if (!changed.isEmpty()) Records.audit("app_settings", String.join(", ", changed), null, null);
+                    res.sendRedirect(req.getContextPath() + "/app-settings?saved=1");
+                } catch (Settings.Bad e) {
+                    Object[] kv = Arrays.copyOf(e.more, e.more.length + 2);
+                    kv[e.more.length] = "name"; kv[e.more.length + 1] = e.name;
+                    appSettings(res, c, form, c.t(e.getMessage(), kv), null);
+                } catch (IOException e) {
+                    appSettings(res, c, form, c.t("The settings could not be written to {file}. Set PCAP_ANALYZER_SETTINGS to a file the app may write.", "file", Settings.file().toString()), null);
+                }
+            }
             case "/ai" -> {
                 Pages.Ctx c = ctx(req);
                 String tool = param(req, "tool"), config = Optional.ofNullable(req.getParameter("config")).orElse(""), model = param(req, "model").strip();
@@ -1289,7 +1327,7 @@ public class AppServlet extends HttpServlet {
     }
 
     private void fail(HttpServletResponse res, Pages.Ctx c, String message) throws IOException {
-        String main = Pages.home(c, list(""), "", (int) (Settings.MAX_UPLOAD >> 20), TTL_DAYS, message);
+        String main = Pages.home(c, list(""), "", (int) (Settings.MAX_UPLOAD >> 20), Settings.ttlDays(), message);
         html(res, 422, Pages.layout(c, c.t("Captures"), "captures", "", main, recent(), null));
     }
 

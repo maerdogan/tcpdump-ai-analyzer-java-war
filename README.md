@@ -51,6 +51,8 @@ kubectl apply -f k8s/pcap-analyzer.yaml     # after setting the image in the fil
 
 ## Settings
 
+An admin can change these online on **Settings → Application settings**: `PCAP_ANALYZER_TTL_DAYS`, `PCAP_ANALYZER_TIMEOUT_S`, `PCAP_ANALYZER_KEEP_CAPTURE`, `PCAP_ANALYZER_TSHARK`, `PCAP_ANALYZER_OPENCODE`, `PCAP_ANALYZER_GEOIP_DIR`, `PCAP_ANALYZER_HEALTH_PATHS`, `PCAP_ANALYZER_CLIENT_IP_HEADER`, `PCAP_ANALYZER_REQUEST_ID_HEADER` and `PCAP_ANALYZER_AUDIT_STDOUT`. They are kept in `$CATALINA_BASE/conf/pcap-analyzer/settings.properties` (another file with `PCAP_ANALYZER_SETTINGS`, or `-Dpcap.analyzer.settings=`), win over the environment and take effect at once, without restarting Tomcat. The file can be edited by hand too; the app reads it again within a second. An emptied value gives the environment or the default back, and every change is in the activity log. The data folder, the setup admin and the password stay in the environment: the encryption and the portal depend on them. Each value can also be given as a system property in lower case with dots, such as `-Dpcap.analyzer.ttl.days=14`.
+
 | Variable | Meaning |
 |---|---|
 | `PCAP_ANALYZER_WORKDIR` | Where analyses, users and settings are kept, all encrypted. Default: `data` in Tomcat's instance folder (`catalina.base`). |

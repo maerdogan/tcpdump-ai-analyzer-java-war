@@ -163,7 +163,7 @@ public final class Records {
         if (target != null && !target.isEmpty()) m.put("target", cut(target, 300));
         if (name != null && !name.isEmpty()) m.put("name", cut(name, 300));
         m.put("detail", cut(detail, 1000));
-        if ("1".equals(System.getenv("PCAP_ANALYZER_AUDIT_STDOUT"))) System.out.println(Json.write(Map.of("audit", m)));  // for a log collector or SIEM
+        if ("1".equals(Settings.get("PCAP_ANALYZER_AUDIT_STDOUT"))) System.out.println(Json.write(Map.of("audit", m)));  // for a log collector or SIEM
         synchronized (LOCK) {
             try {
                 Files.createDirectories(Settings.workdir());

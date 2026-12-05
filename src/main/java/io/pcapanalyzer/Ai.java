@@ -85,8 +85,8 @@ final class Ai {
     /** The opencode program: PCAP_ANALYZER_OPENCODE, else PATH, else ~/.local/bin. Null when missing. */
     static String binary() {
         List<String> candidates = new ArrayList<>();
-        String env = System.getenv("PCAP_ANALYZER_OPENCODE");
-        if (env != null && !env.isBlank()) candidates.add(env);
+        String env = Settings.get("PCAP_ANALYZER_OPENCODE");
+        if (env != null) candidates.add(env);
         String path = System.getenv("PATH");
         if (path != null) for (String d : path.split(java.io.File.pathSeparator)) if (!d.isEmpty()) candidates.add(d + "/opencode");
         candidates.add(System.getProperty("user.home") + "/.local/bin/opencode");

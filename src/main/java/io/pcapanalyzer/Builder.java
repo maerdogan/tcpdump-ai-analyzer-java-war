@@ -200,13 +200,15 @@ public final class Builder {
         http2(p, s, pk, src, dst);
     }
 
-    static final String REQUEST_ID_HEADER = Optional.ofNullable(System.getenv("PCAP_ANALYZER_REQUEST_ID_HEADER")).filter(v -> !v.isBlank()).orElse("x-request-id").toLowerCase();
+    static String requestIdHeader() { return Optional.ofNullable(Settings.get("PCAP_ANALYZER_REQUEST_ID_HEADER")).orElse("x-request-id").toLowerCase(); }
     static final java.util.regex.Pattern TRACEPARENT = java.util.regex.Pattern.compile("[0-9a-f]{2}-([0-9a-f]{32})-[0-9a-f]{16}-[0-9a-f]{2}");
 
     /** The ID that follows a request through proxies. tshark lists the lines of pipelined requests as one block, so the Nth request owns the Nth copy of a header. */
     /** Headers a proxy writes the original client into, in the order they are tried. PCAP_ANALYZER_CLIENT_IP_HEADER sets them, comma separated. */
-    static final List<String> CLIENT_IP_HEADERS = List.of(Optional.ofNullable(System.getenv("PCAP_ANALYZER_CLIENT_IP_HEADER")).filter(v -> !v.isBlank())
-            .orElse("x-forwarded-for,x-real-ip,true-client-ip,x-client-ip,client-ip,forwarded").toLowerCase().replace(" ", "").split(","));
+    static List<String> clientIpHeaders() {
+        return List.of(Optional.ofNullable(Settings.get("PCAP_ANALYZER_CLIENT_IP_HEADER")).orElse("x-forwarded-for,x-real-ip,true-client-ip,x-client-ip,client-ip,forwarded")
+                .toLowerCase().replace(" ", "").split(","));
+    }
 
     /** The original client in a header value: the first address of a list, and the for= part of a Forwarded header. */
     static String clientAddress(String name, String value) {
@@ -221,18 +223,22 @@ public final class Builder {
 
     /** Sets the request's original client from the first configured header that has one. */
     static void clientIp(Req r, java.util.function.Function<String, String> header) {
-        for (String name : CLIENT_IP_HEADERS) {
+        for (String name : clientIpHeaders()) {
             String ip = clientAddress(name, header.apply(name));
             if (ip != null) { r.clientIp = ip; r.clientIpHeader = name; return; }
         }
     }
 
     /** Paths and user agents of load balancer and Kubernetes health checks. PCAP_ANALYZER_HEALTH_PATHS adds paths, comma separated. */
-    static final List<String> HEALTH_PATHS = new ArrayList<>(List.of("/health", "/healthz", "/healthcheck", "/health-check", "/ready", "/readyz", "/livez", "/ping", "/status", "/actuator/health", "/q/health"));
+    static final List<String> HEALTH_PATHS = List.of("/health", "/healthz", "/healthcheck", "/health-check", "/ready", "/readyz", "/livez", "/ping", "/status", "/actuator/health", "/q/health");
+
     static final java.util.regex.Pattern HEALTH_AGENT = java.util.regex.Pattern.compile("(?i)monitor|kube-probe|health.?check|NetScaler|ELB-HealthChecker|GoogleHC|Consul Health|Envoy/HC");
-    static {
-        String more = System.getenv("PCAP_ANALYZER_HEALTH_PATHS");
-        if (more != null) for (String p : more.split(",")) if (!p.isBlank()) HEALTH_PATHS.add(p.strip().toLowerCase());
+
+    static List<String> healthPaths() {
+        List<String> all = new ArrayList<>(HEALTH_PATHS);
+        String more = Settings.get("PCAP_ANALYZER_HEALTH_PATHS");
+        if (more != null) for (String p : more.split(",")) if (!p.isBlank()) all.add(p.strip().toLowerCase());
+        return all;
     }
 
     static boolean healthCheck(String uri, String userAgent) {
@@ -241,12 +247,12 @@ public final class Builder {
         String path = uri.split("\\?")[0].toLowerCase();
         if (path.length() > 1 && path.endsWith("/")) path = path.substring(0, path.length() - 1);
         // A service prefix is fine for health and readiness paths, as in /orders/healthz; /ping and /status only on their own
-        for (String h : HEALTH_PATHS) if (path.equals(h) || path.endsWith(h) && h.matches(".*(health|ready|live).*")) return true;
+        for (String h : healthPaths()) if (path.equals(h) || path.endsWith(h) && h.matches(".*(health|ready|live).*")) return true;
         return false;
     }
 
     static String requestId(String[] lines, int index) {
-        String named = header(lines, REQUEST_ID_HEADER, index);
+        String named = header(lines, requestIdHeader(), index);
         if (named != null && !named.isBlank()) return named;
         String tp = header(lines, "traceparent", index);
         if (tp == null) return null;
