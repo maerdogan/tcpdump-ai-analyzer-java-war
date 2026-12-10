@@ -1019,8 +1019,12 @@ public class AppServlet extends HttpServlet {
                 } else if (p[1].equals("ai")) {
                     Map<String, Object> r = read(dir(p[0]).resolve("result.json"));
                     if (r == null) { res.sendError(404); return; }
-                    String problem = Ai.start(p[0], Ai.prompt(r, ctx(req).lang(), req.getParameter("privacy") != null), req.getParameter("model"));
-                    if (problem == null) Records.audit("ai_opinion", "model: " + Optional.ofNullable(req.getParameter("model")).orElse("") + (req.getParameter("privacy") != null ? "; masked" : ""), p[0], null);
+                    boolean masked = req.getParameter("privacy") != null;
+                    String own = "own".equals(req.getParameter("mode")) ? Optional.ofNullable(req.getParameter("question")).orElse("").strip() : "";
+                    String problem = "own".equals(req.getParameter("mode")) && own.isEmpty() ? "Write your question."
+                            : own.isEmpty() ? Ai.start(p[0], Ai.prompt(r, ctx(req).lang(), masked), req.getParameter("model"))
+                            : Ai.ask(p[0], r, own, ctx(req).lang(), masked, req.getParameter("model"));
+                    if (problem == null) Records.audit("ai_opinion", "model: " + Optional.ofNullable(req.getParameter("model")).orElse("") + (masked ? "; masked" : "") + (own.isEmpty() ? "" : "; " + cut(own, 300)), p[0], null);
                     res.sendRedirect(req.getContextPath() + "/a/" + p[0] + "?tab=ai" + (problem == null ? "" : "&problem=1"));
                 } else if (p[1].equals("ai-ask")) {
                     String problem = Ai.followUp(p[0], req.getParameter("question"), req.getParameter("model"), req.getParameter("privacy") != null);

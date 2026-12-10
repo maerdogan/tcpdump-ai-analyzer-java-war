@@ -215,7 +215,10 @@ final class Ai {
     static String prompt(Map<String, Object> result, String lang) { return prompt(result, lang, true); }
 
     /** privacy: IP addresses, card numbers, national ID numbers, e-mail addresses and IBANs are replaced by labels before anything is sent. */
-    static String prompt(Map<String, Object> result, String lang, boolean privacy) {
+    static String prompt(Map<String, Object> result, String lang, boolean privacy) { return prompt(result, lang, privacy, null); }
+
+    /** question: the user's own question instead of the ready one; null asks the ready one. */
+    static String prompt(Map<String, Object> result, String lang, boolean privacy, String question) {
         Map<String, Object> facts = new LinkedHashMap<>();
         for (String k : new String[] {"summary", "http", "tcp", "kinds", "capture_points", "budget", "quality"}) if (result.get(k) != null) facts.put(k, result.get(k));
         List<Object> issues = new ArrayList<>();
@@ -226,12 +229,19 @@ final class Ai {
         if (json.length() > 8000) json = json.substring(0, 8000) + "...";
         if (bands.length() > 24000) bands = bands.substring(0, 24000) + "...";
         String language = switch (lang) { case "tr" -> "Turkish"; case "de" -> "German"; case "es" -> "Spanish"; default -> "English"; };
+        String data = "\n\nANALYSIS:\n" + json + "\n\nSERVICES:\n" + bands;
+        if (question != null) {
+            String own = "You are a network and web performance expert. Below is the automatic analysis of one packet capture as JSON, then, for each service (method and URL template), "
+                + "a typical slow and a fast group of its requests. Times are in seconds. Answer the user's question at the end using this data. Say when the data cannot answer it. "
+                + "Be concrete and short. Write in the language of the question, or in " + language + " when unclear. Do not use tools or read files." + data + "\n\nQUESTION:\n" + question;
+            return privacy ? redact(own) : own;
+        }
         String text = "You are a network and web performance expert. Below is the automatic analysis of one packet capture as JSON, then, for each service (method and URL template), "
             + "two groups of its requests cut from the sorted response times: typical_slow is the group around the percentile where the mean of p50 and p90 falls (that percentile +-2), "
             + "fast is p12.5 to p15. Times are in seconds; phases are parts of the response time. The slowest few requests are left out on purpose. "
             + "For each service compare the two groups: which phase explains the gap (see phase_differences), whether the clients, sizes, connections or times differ, and what that means. "
             + "Then list the likely problems and the fixes to try, most important first. Say when the data is too thin to tell. Be concrete and short, use short sections. "
-            + "Write in " + language + ". Do not use tools or read files.\n\nANALYSIS:\n" + json + "\n\nSERVICES:\n" + bands;
+            + "Write in " + language + ". Do not use tools or read files." + data;
         return privacy ? redact(text) : text;
     }
 
@@ -273,7 +283,13 @@ final class Ai {
     }
 
     /** Starts asking the chosen model in the background. Returns an English UI text when it cannot start, else null. */
-    static String start(String id, String prompt, String chosen) { return launch(id, prompt, chosen, null); }
+    static String start(String id, String prompt, String chosen) { return launch(id, prompt, chosen, null, null); }
+
+    /** The user's own question about the capture, as the first question of the conversation. */
+    static String ask(String id, Map<String, Object> result, String question, String lang, boolean privacy, String chosen) {
+        String q = question.length() > 2000 ? question.substring(0, 2000) : question;
+        return launch(id, prompt(result, lang, privacy, q), chosen, null, privacy ? redact(q) : q);
+    }
 
     /** A follow-up question in the same conversation: the first question and answer and the earlier follow-ups go along as text. */
     @SuppressWarnings("unchecked")
@@ -289,11 +305,11 @@ final class Ai {
             for (Object o : l) if (o instanceof Map<?, ?> m) sb.append("\n\nFOLLOW-UP QUESTION:\n").append(m.get("question")).append("\n\nYOUR ANSWER:\n").append(m.get("answer"));
         sb.append("\n\nNEW FOLLOW-UP QUESTION:\n").append(q)
           .append("\n\nAnswer the new question using the analysis above, in the language of the question. Be concrete and short. Do not use tools or read files.");
-        return launch(id, sb.toString(), chosen, q);
+        return launch(id, sb.toString(), chosen, q, null);
     }
 
     @SuppressWarnings("unchecked")
-    private static String launch(String id, String prompt, String chosen, String question) {
+    private static String launch(String id, String prompt, String chosen, String question, String first) {
         String model = chosen != null && MODEL.matcher(chosen.strip()).matches() ? chosen.strip() : model();
         if (binary() == null) return "opencode is not installed on this host. Install it with: npm install -g opencode-ai";
         // Formdan gelen model yoneticinin actiklarindan degilse soru gonderilmez
@@ -322,6 +338,7 @@ final class Ai {
                     out.put("text", text);
                     // Modele gonderilen soru da saklanir ki cevapla birlikte gosterilebilsin
                     out.put("prompt", prompt);
+                    if (first != null) out.put("question", first);
                 } else {
                     Map<String, Object> op = opinion(id);
                     if (op == null) { FAILED.put(id, "The model gave no answer."); return; }

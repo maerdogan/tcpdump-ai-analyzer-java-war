@@ -36,6 +36,23 @@
       ],
       onRowClicked: !base ? undefined : (e) => { location.href = base + "/conn/" + e.data.stream; },
     }),
+    traffic: (base) => ({
+      columnDefs: [
+        { headerName: t("Client"), flex: 1, minWidth: 180, valueGetter: (p) => p.data.client_ip + ":" + p.data.client_port },
+        { headerName: t("Server"), flex: 1, minWidth: 180, valueGetter: (p) => p.data.server_ip + ":" + p.data.server_port },
+        { field: "kind", headerName: t("Type"), width: 110 },
+        num("requests", t("Requests"), { width: 120, filter: "agNumberColumnFilter", sort: "desc", sortIndex: 0 }),
+        num("packets", t("Packets"), { width: 120, filter: "agNumberColumnFilter", sort: "desc", sortIndex: 1 }),
+        num("duration", t("Duration"), { width: 130, filter: "agNumberColumnFilter", valueFormatter: (p) => secs(p.value) }),
+        { headerName: t("Closed by"), width: 140, valueGetter: (p) => (p.data.closed_by ? t(p.data.closed_by === "client" ? "Client" : "Server") : "–") },
+      ],
+      onRowClicked: (e) => { location.href = base + "/conn/" + e.data.stream; },
+      defaultColDef: { sortable: true, resizable: true, filter: true, floatingFilter: true },
+      pagination: true, paginationPageSize: 50, paginationPageSizeSelector: [50, 200, 1000],
+      localeText: Object.fromEntries(Object.entries({ contains: "Contains", notContains: "Does not contain", equals: "Equals", notEqual: "Does not equal", startsWith: "Begins with",
+        endsWith: "Ends with", greaterThan: "Greater than", lessThan: "Less than", inRange: "Between", blank: "Blank", notBlank: "Not blank", filterOoo: "Filter...", andCondition: "AND",
+        orCondition: "OR", page: "Page", of: "of", to: "to", pageSizeSelectorLabel: "Page Size", noRowsToShow: "No Rows To Show" }).map(([k, v]) => [k, t(v)])),
+    }),
     hosts: () => ({
       columnDefs: [
         { field: "host", headerName: t("Host"), flex: 1, minWidth: 220, filter: true },
@@ -50,9 +67,12 @@
       if (el.dataset.ready) return;
       el.dataset.ready = "1";
       const opts = GRIDS[el.dataset.grid](el.dataset.base);
-      const rows = await (await fetch(el.dataset.src)).json();
-      agGrid.createGrid(el, { ...opts, rowData: rows, defaultColDef: { sortable: true, resizable: true }, suppressCellFocus: true, rowHeight: 34, headerHeight: 36,
+      let rows = await (await fetch(el.dataset.src)).json();
+      // data-streams: only the connections the page's filter selected
+      if (el.dataset.streams !== undefined) { const keep = new Set(el.dataset.streams.split(",").map(Number)); rows = rows.filter((r) => keep.has(r.stream)); }
+      const api = agGrid.createGrid(el, { defaultColDef: { sortable: true, resizable: true }, ...opts, rowData: rows, suppressCellFocus: true, rowHeight: 34, headerHeight: 36,
         rowClass: opts.onRowClicked ? "clickable" : undefined, domLayout: "normal" });
+      document.querySelectorAll('[data-quick="' + el.id + '"]').forEach((q) => q.addEventListener("input", () => api.setGridOption("quickFilterText", q.value)));
     });
   }
 
@@ -266,6 +286,8 @@
       show();
       const t = setInterval(() => { n -= 1; if (n <= 0) { clearInterval(t); location.reload(); } else show(); }, 1000);
     });
+    // The button for one's own question needs the question filled in; the ready question does not
+    root.querySelectorAll("button[data-require]").forEach((b) => b.addEventListener("click", () => { const q = b.form.elements[b.dataset.require]; q.required = true; setTimeout(() => { q.required = false; }, 0); }));
     // data-dialog dugmesi adi verilen pencereyi (dialog) acar; Kapat dugmesi ve Esc onu kapatir
     root.querySelectorAll("[data-dialog]").forEach((b) => b.addEventListener("click", () => {
       const d = document.getElementById(b.dataset.dialog);

@@ -73,7 +73,9 @@ public final class Pages {
         StringBuilder words = new StringBuilder("{");
         String[] used = {"Method", "URL", "Requests", "Failed", "Average", "95th pct", "Slowest", "Service", "Status", "none", "Start", "Client", "Server", "Type",
                 "Server name", "Packets", "Bytes", "Open for", "Round trip", "Retrans.", "Closed", "Save as PNG", "Save as SVG", "Errors", "Retransmissions",
-                "Open connections", "95th percentile", "Host", "Connections", "Addresses"};
+                "Open connections", "95th percentile", "Host", "Connections", "Addresses",
+                "Duration", "Closed by", "Contains", "Does not contain", "Equals", "Does not equal", "Begins with", "Ends with", "Greater than", "Less than", "Between", "Blank", "Not blank",
+                "Filter...", "AND", "OR", "Page", "of", "to", "Page Size", "No Rows To Show"};
         for (int i = 0; i < used.length; i++) words.append(i > 0 ? "," : "").append(Json.write(used[i])).append(':').append(Json.write(c.t(used[i])));
         words.append('}');
         StringBuilder sb = new StringBuilder();
@@ -779,23 +781,13 @@ public final class Pages {
         Inspect.Query fq = Inspect.query(params);
         List<Map<String, Object>> rows = new ArrayList<>();
         for (Map<String, Object> k : conns) if (Inspect.connMatches(fq, k)) rows.add(k);
-        rows.sort((a, b) -> {
-            int ra = perStream.getOrDefault(((Number) a.get("stream")).intValue(), 0), rb = perStream.getOrDefault(((Number) b.get("stream")).intValue(), 0);
-            if (ra != rb) return Integer.compare(rb, ra);
-            return Integer.compare((int) Analysis.d(b.get("packets")), (int) Analysis.d(a.get("packets")));
-        });
-        int cPages = (rows.size() + PAGE - 1) / PAGE, cPage = pageOf(params, "conn_page", cPages);
+        StringBuilder streams = new StringBuilder();
+        for (Map<String, Object> k : rows) streams.append(streams.isEmpty() ? "" : ",").append(((Number) k.get("stream")).intValue());
         sb.append("<section class=\"panel flush\" id=\"all-traffic\"><div class=\"section-head pad\"><h2>").append(esc(c.t("All traffic"))).append("</h2><p class=\"muted\">").append(esc(c.t("{n} connections", "n", rows.size())))
-          .append("</p></div><div class=\"table-wrap\"><table><thead><tr><th>").append(esc(c.t("Client"))).append("</th><th>").append(esc(c.t("Server"))).append("</th><th>").append(esc(c.t("Type")))
-          .append("</th><th class=\"num\">").append(esc(c.t("Requests"))).append("</th><th class=\"num\">").append(esc(c.t("Packets"))).append("</th><th class=\"num\">").append(esc(c.t("Duration"))).append("</th><th>").append(esc(c.t("Closed by"))).append("</th></tr></thead><tbody>");
-        for (Map<String, Object> k : rows.subList((cPage - 1) * PAGE, Math.min(rows.size(), cPage * PAGE))) {
-            String by = k.get("closed_by") == null ? "–" : String.valueOf(k.get("closed_by"));
-            sb.append("<tr><td><a href=\"").append(c.path()).append("/a/").append(id).append("/conn/").append(k.get("stream")).append("\">").append(esc(k.get("client_ip"))).append(":").append(esc(k.get("client_port"))).append("</a></td><td>")
-              .append(esc(k.get("server_ip"))).append(":").append(esc(k.get("server_port"))).append("</td><td>").append(esc(k.get("kind"))).append("</td><td class=\"num\">").append(perStream.getOrDefault(((Number) k.get("stream")).intValue(), 0))
-              .append("</td><td class=\"num\">").append((long) Analysis.d(k.get("packets"))).append("</td><td class=\"num\">").append(Fmt.seconds(Analysis.dn(k.get("duration")))).append("</td><td>")
-              .append(esc("–".equals(by) ? by : c.t(Character.toUpperCase(by.charAt(0)) + by.substring(1)))).append("</td></tr>");
-        }
-        sb.append("</tbody></table></div>").append(pager(c, id, params, "conn_page", cPage, cPages, "all-traffic")).append("</section>");
+          .append("</p><label>").append(esc(c.t("Search"))).append(" <input type=\"search\" data-quick=\"traffic-grid\"></label></div><p class=\"hint pad\">")
+          .append(esc(c.t("Select a column title to sort, and type under it to filter. Select a row to open the connection.")))
+          .append("</p><div id=\"traffic-grid\" class=\"grid short ag-theme-quartz\" data-grid=\"traffic\" data-src=\"").append(c.path()).append("/api/a/").append(id).append("/connections\" data-base=\"")
+          .append(c.path()).append("/a/").append(id).append("\" data-streams=\"").append(streams).append("\"></div></section>");
         if (((Number) rq.get("requests")).intValue() > 0) sb.append("<section class=\"hero\">").append(score(c, rq)).append(metrics(c, rq)).append("</section>");
         sb.append("<section class=\"panel\"><h2>").append(esc(c.t("Summary"))).append("</h2><dl class=\"facts\">");
         facts(sb, c.t("TCP connections"), cs.get("connections")); facts(sb, c.t("Successful"), cs.get("ok")); facts(sb, c.t("Carrying HTTP"), cs.get("http")); facts(sb, c.t("TCP only"), cs.get("tcp_only"));
@@ -1170,13 +1162,16 @@ public final class Pages {
                     for (String n : g.getValue()) if (!n.equals(model)) sb.append("<option value=\"").append(esc(n)).append("\">").append(esc(n)).append("</option>");
                     sb.append("</optgroup>");
                 }
-                sb.append("</select></label> <label class=\"check\"><input type=\"checkbox\" name=\"privacy\" value=\"1\" checked> ").append(esc(c.t("Privacy"))).append("</label> <button class=\"primary\">").append(esc(c.t(op == null ? "Ask the AI" : "Ask again"))).append("</button></form><p class=\"hint\">").append(esc(c.t("The choice applies to this request only. The default is set in Settings, AI.") + " " + c.t("Privacy hides IP addresses, card numbers, national ID numbers, e-mail addresses and IBANs. Clear it only for a model inside your network."))).append("</p>");
+                sb.append("</select></label> <label class=\"check\"><input type=\"checkbox\" name=\"privacy\" value=\"1\" checked> ").append(esc(c.t("Privacy"))).append("</label><label class=\"wide\">").append(esc(c.t("Your own question")))
+                  .append(" <textarea name=\"question\" rows=\"3\" maxlength=\"2000\"></textarea></label><button class=\"primary\" name=\"mode\" value=\"ready\">").append(esc(c.t("Ask the ready question")))
+                  .append("</button> <button name=\"mode\" value=\"own\" data-require=\"question\">").append(esc(c.t("Ask my question"))).append("</button></form><p class=\"hint\">").append(esc(c.t("The choice applies to this request only. The default is set in Settings, AI.") + " " + c.t("Privacy hides IP addresses, card numbers, national ID numbers, e-mail addresses and IBANs. Clear it only for a model inside your network."))).append("</p>");
             }
             sb.append("<p class=\"hint\">").append(esc(c.t("Only the figures and findings of this analysis are sent to the model, never packet contents."))).append("</p>");
             // Sorulmadan once modele tam olarak ne gidecegi gosterilir
             if (!model.isEmpty()) sb.append(promptBlock(c, "ai-prompt-next", c.t("What is sent to the AI"), Ai.prompt(r, c.lang())));
         }
         if (op != null) {
+            if (op.get("question") instanceof String own) sb.append("<p><b>").append(esc(c.t("Your own question"))).append(":</b> ").append(esc(own)).append("</p>");
             sb.append("<p class=\"muted\">").append(esc(c.t("{model}, {when}", "model", op.get("model"), "when", Fmt.when(Analysis.dn(op.get("created")))))).append("</p><pre class=\"command\" style=\"white-space:pre-wrap\">").append(esc(String.valueOf(op.get("text")))).append("</pre>");
             // Eski cevaplarda soru saklanmamis olabilir; o zaman gosterilmez
             if (op.get("prompt") instanceof String asked && !asked.isEmpty()) sb.append(promptBlock(c, "ai-prompt-asked", c.t("The question this answer was given to"), asked));
