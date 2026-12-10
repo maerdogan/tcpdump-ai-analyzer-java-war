@@ -640,6 +640,7 @@ public final class Builder {
             Map<String, Object> x = txns.get(i);
             boolean fresh = i == 0 && s.syn != null;
             x.put("seq_on_conn", i + 1);
+            reuse(s, client, x);
             x.put("new_conn", fresh);
             x.put("connect_time", fresh ? connect : null);
             x.put("tls_time", fresh && s.tlsStart != null && (s.tlsEnd != null || s.tlsCcs != null) ? (s.tlsEnd != null ? s.tlsEnd : s.tlsCcs).t - s.tlsStart.t : null);
@@ -699,6 +700,29 @@ public final class Builder {
         conn.put("wscale", s.wscale); conn.put("sack", s.sack); conn.put("zero_windows", s.zeroWindows);
         conn.put("byte_ratio_db", payC > 0 && payS > 0 ? Math.round(10 * Math.log10((double) payC / payS) * 10) / 10.0 : null);
         return new Finished(conn, txns);
+    }
+
+    /** For an HTTP/1 request on a connection used before: how long the connection was idle, and when the server first sent FIN or RST,
+     *  counted from the end of the request (negative: the close was already on its way when the request left). */
+    private static void reuse(Stream s, String client, Map<String, Object> x) {
+        if (x.get("h2_stream") != null) return;
+        int frame = ((Number) x.get("req_frame")).intValue();
+        Pkt before = null, close = null;
+        boolean served = false, clientFirst = false;
+        for (Pkt p : s.packets) {
+            boolean mine = p.src.equals(client);
+            if (p.frame < frame && p.payload > 0 && !p.retrans) { before = p; served |= !mine; }
+            if (close == null && (p.flags & (FIN | RST)) != 0) {
+                if (mine) clientFirst = true;
+                else close = p;
+            }
+        }
+        // A first request after the handshake is not reuse; without a SYN, earlier data from the server shows the connection was in use
+        if (!served || (((Number) x.get("seq_on_conn")).intValue() == 1 && s.syn != null)) return;
+        x.put("idle_before", (Double) x.get("req_start") - before.t);
+        if (close == null || clientFirst) return;
+        x.put("server_close_after", close.t - (Double) x.get("req_end"));
+        x.put("server_close_type", (close.flags & RST) != 0 ? "RST" : "FIN");
     }
 
     static String hostOf(String endpoint) { return endpoint.substring(0, endpoint.lastIndexOf(':')); }

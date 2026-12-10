@@ -165,7 +165,8 @@ public final class Analysis {
         if (x.get("connect_time") != null) flags.add("new_connection");
         String cause;
         double share = 1.0;
-        if (!answered) cause = "RST".equals(conn.get("close_type")) ? "connection_reset" : "no_response";
+        if (staleReuse(x)) cause = "stale_connection";
+        else if (!answered) cause = "RST".equals(conn.get("close_type")) ? "connection_reset" : "no_response";
         else if (st != null && st == 101) cause = "websocket";
         else if (Boolean.TRUE.equals(x.get("truncated"))) cause = "truncated";
         else if (gateway) cause = "gateway";
@@ -186,6 +187,15 @@ public final class Analysis {
         x.put("flags", String.join(",", flags));
         double longest = answered ? d(x.get("total")) : Math.max(d(conn.get("end_time")) - d(x.get("req_end")), 0);
         x.put("longest", longest);
+    }
+
+    static final double STALE_IDLE_S = 1.0, STALE_CLOSE_S = 1.0;
+
+    /** No byte of a response, on a connection that sat idle and that the server closed as the request arrived: the client reused a pooled
+     *  connection the other side had given up (Java: "HTTP/1.1 header parser received no bytes"). */
+    static boolean staleReuse(Map<String, Object> x) {
+        return !Boolean.TRUE.equals(x.get("answered")) && x.get("server_close_after") instanceof Number after && after.doubleValue() <= STALE_CLOSE_S
+                && d(x.get("idle_before")) >= STALE_IDLE_S;
     }
 
     static Map<String, Object> facts(Map<String, Object> x, Map<String, Object> conn) {
@@ -543,6 +553,7 @@ public final class Analysis {
     static List<Map<String, Object>> issues(Builder b, List<Map<String, Object>> conns, List<Map<String, Object>> txns, Map<Integer, Map<String, Object>> connOf,
                                             List<Map<String, Object>> backs) {
         List<Rule> rules = List.of(
+                new Rule("stale_connection", 1, true, Analysis::staleReuse),
                 new Rule("no_response", 1, true, x -> !Boolean.TRUE.equals(x.get("answered"))),
                 new Rule("resets", 1, false, c -> "RST".equals(c.get("close_type"))),
                 new Rule("no_handshake", 1, false, c -> !Boolean.TRUE.equals(c.get("handshake_seen")) && (Integer) c.get("transactions") == 0 && (Integer) c.get("packets") <= 3),
